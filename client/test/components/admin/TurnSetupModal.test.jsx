@@ -26,7 +26,7 @@ const baseStatus = {
 };
 
 function mockFetch({ status = baseStatus, health = null } = {}) {
-  const fetchSpy = vi.fn(async (url, options = {}) => {
+  const fetchSpy = vi.fn(async (url) => {
     if (String(url).endsWith("/status")) {
       return { ok: true, json: async () => status };
     }

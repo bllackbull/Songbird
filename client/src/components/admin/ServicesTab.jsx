@@ -217,20 +217,6 @@ const ServicesTab = forwardRef(function ServicesTab(
           : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
             (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
 
-  const handleTurnCheck = async () => {
-    flashStatus("turn", "busy", "Checking…");
-    try {
-      const payload = await api.get("/api/admin/services");
-      if (payload?.turn?.reachable === false) {
-        flashStatus("turn", "error", "Unreachable");
-      } else {
-        flashStatus("turn", "success", "Active");
-      }
-    } catch {
-      flashStatus("turn", "error", "Check failed");
-    }
-  };
-
   return (
     <div className="space-y-5">
       <div>
