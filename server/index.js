@@ -573,6 +573,7 @@ const resolveRuntimeTurnConfig = () => resolveTurnConfigLib({ dbGetSetting });
 
 const callManager = createCallManager({
   resolveTurnConfig: resolveRuntimeTurnConfig,
+  getSetting,
   isMember,
   findChatById,
   listChatMembers,

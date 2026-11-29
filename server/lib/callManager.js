@@ -16,6 +16,7 @@ export function createCallManager(deps) {
     emitChatEvent,
     env = process.env,
     resolveTurnConfig = null,
+    getSetting = null,
     maxCallDurationMs = 0,
   } = deps;
   const MAX_CALL_DURATION_MS = Math.max(0, Math.trunc(Number(maxCallDurationMs) || 0));
@@ -64,6 +65,9 @@ export function createCallManager(deps) {
       } catch (_) {
         config = null;
       }
+    }
+    if (typeof getSetting === "function" && getSetting("CALL_TURN") === false) {
+      return buildIceServers(config ? config.stunUrl : env.TURN_STUN_URL, "", "", "");
     }
     const fallback = config ? () => serversFromConfig(config) : getIceServers;
     const tokenId = config ? config.tokenId : env.TURN_TOKEN_ID;

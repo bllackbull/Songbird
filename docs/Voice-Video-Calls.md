@@ -53,6 +53,7 @@ Calls can be turned off per server via environment variables (or the admin panel
 
 - `CALL` (default `true`): when off, calls are disabled entirely — the API rejects call starts and call buttons are shown as disabled in the UI.
 - `CALL_VIDEO` (default `true`): when off, video calls are rejected while voice calls stay available.
+- `CALL_TURN` (default `true`): when off, no TURN relay is used for calls — only STUN.
 - `CALL_MAX_DURATION` (default `0` = unlimited): automatically ends connected calls after this many minutes (1–1440).
 
 ### When is a TURN server required?

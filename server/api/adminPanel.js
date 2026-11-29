@@ -621,7 +621,8 @@ function registerAdminPanelRoutes(app, deps) {
         };
       }
     }
-    let turn = { configured: false, managed: false, reachable: null, latencyMs: null };
+    const turnEnabled = typeof getSetting === "function" ? getSetting("CALL_TURN") !== false : true;
+    let turn = { configured: false, managed: false, reachable: null, latencyMs: null, enabled: turnEnabled };
     try {
       let healthEnv = deps.env || process.env;
       if (typeof deps.resolveTurnConfig === "function") {
@@ -638,7 +639,7 @@ function registerAdminPanelRoutes(app, deps) {
       }
       turn = { ...turn, ...(await checkTurnHealth(healthEnv, deps.fetch)) };
     } catch {
-      turn = { configured: true, managed: false, reachable: false, latencyMs: null };
+      turn = { configured: true, managed: false, reachable: false, latencyMs: null, enabled: turnEnabled };
     }
     const payload = {
       mediaWorker,

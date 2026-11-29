@@ -489,6 +489,15 @@ export const SETTING_DEFS = [
     defaultVal: true,
   },
   {
+    key: "CALL_TURN",
+    type: TYPE_BOOL,
+    label: "TURN relay",
+    description: "Use TURN server for calls. When off, calls use STUN only.",
+    group: "calls",
+    envKey: "CALL_TURN",
+    defaultVal: true,
+  },
+  {
     key: "CALL_MAX_DURATION",
     type: TYPE_INT,
     label: "Max call duration",

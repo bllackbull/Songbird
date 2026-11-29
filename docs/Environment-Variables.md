@@ -107,6 +107,7 @@ nano .env
 | `PUSH_PROXY_URL` | `string` | `""` | Proxy URL for push notification delivery. Use when your server cannot directly reach push service endpoints. |
 | `CALL` | `boolean` | `true` | Enable or disable calls entirely. When off, the API rejects call starts and call buttons render disabled. |
 | `CALL_VIDEO` | `boolean` | `true` | Enable or disable video calls only. |
+| `CALL_TURN` | `boolean` | `true` | Use the configured TURN server for calls. When off, calls use STUN only. |
 | `CALL_MAX_DURATION` | `integer` | `0` | Automatically end connected calls after this many minutes (1–1440). `0` disables the limit. |
 | `TURN_STUN_URL` | `string` | `stun:stun.l.google.com:19302` | STUN server URL for WebRTC peer-to-peer connection discovery. |
 | `TURN_URL` | `string` | `""` | Optional TURN relay server URL for environments behind symmetric NATs or restrictive firewalls. |

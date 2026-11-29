@@ -166,6 +166,32 @@ describe("admin services status", () => {
     expect(res.body.remoteChannel).toBeDefined();
     expect(res.body.storage).toBeDefined();
     expect(res.body.turn).toBeDefined();
+    expect(res.body.turn.enabled).toBe(true);
+  });
+
+  test("GET /api/admin/services reports turn.enabled false when CALL_TURN is off", async () => {
+    const sessionStore = makeSessionStore();
+    const userStore = makeUserStore([
+      {
+        id: "u-admin",
+        username: "admin",
+        nickname: "Admin",
+        role: "admin",
+        status: "online",
+      },
+    ]);
+    sessionStore.createSession("u-admin", "sid-admin");
+    const { app } = makeApp({
+      settings: { CALL_TURN: false },
+      sessionStore,
+      userStore,
+      deps: { isUserAdmin: () => true },
+    });
+    const res = await request(app)
+      .get("/api/admin/services")
+      .set("Cookie", "sid=sid-admin");
+    expect(res.status).toBe(200);
+    expect(res.body.turn.enabled).toBe(false);
   });
 
   test("GET /api/admin/services reports turn status when configured", async () => {

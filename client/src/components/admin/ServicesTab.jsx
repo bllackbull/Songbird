@@ -202,17 +202,20 @@ const ServicesTab = forwardRef(function ServicesTab(
 
   const isTurnConfigured = Boolean(turn?.configured);
   const turnReachable = turn?.reachable;
+  const turnDisabled = turn?.enabled === false;
   const turnEnvManaged = Boolean(
     turn?.managedByEnv && Object.values(turn.managedByEnv).some(Boolean),
   );
-  const turnDescription = turnEnvManaged
-    ? "TURN settings are set in .env"
+  const turnDescription = turnDisabled
+    ? "TURN is disabled in settings."
     : !isTurnConfigured
       ? "STUN only — no TURN relay configured."
-      : turnReachable === false
-        ? "Configured but unreachable."
-        : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
-          (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
+      : turnEnvManaged
+        ? "TURN settings are set in .env"
+        : turnReachable === false
+          ? "Configured but unreachable."
+          : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
+            (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
 
   const handleTurnCheck = async () => {
     flashStatus("turn", "busy", "Checking…");
@@ -309,17 +312,20 @@ const ServicesTab = forwardRef(function ServicesTab(
             label="TURN server"
             description={turnDescription}
             onClick={() => setTurnSetupOpen(true)}
+            disabled={turnDisabled}
             status={
-              turnEnvManaged
-                ? { type: "env" }
+              turnDisabled
+                ? { type: "error", label: "Disabled" }
                 : !isTurnConfigured
-                  ? { type: "error", label: "Disabled" }
-                  : rowStatus.turn ||
-                    (turn
-                      ? turnReachable === false
-                        ? { type: "error", label: "Unreachable" }
-                        : { type: "success", label: "Active" }
-                      : null)
+                  ? { type: "error", label: "Not configured" }
+                  : turnEnvManaged
+                    ? { type: "env" }
+                    : rowStatus.turn ||
+                      (turn
+                        ? turnReachable === false
+                          ? { type: "error", label: "Unreachable" }
+                          : { type: "success", label: "Active" }
+                        : null)
             }
           />
         </div>

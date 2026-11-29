@@ -67,12 +67,34 @@ describe("ServicesTab TURN server card", () => {
       .element(card.getByText("STUN only — no TURN relay configured."))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Disabled", { exact: true }))
+      .element(card.getByText("Not configured", { exact: true }))
       .toBeInTheDocument();
 
     await userEvent.click(card);
     await expect
       .element(page.getByRole("button", { name: "Save" }))
+      .toBeInTheDocument();
+  });
+
+  test("env-set STUN URL without a relay still shows Not configured", async () => {
+    mockFetch();
+    render(
+      <ServicesTab
+        data={makeData({
+          configured: false,
+          managed: false,
+          reachable: null,
+          latencyMs: null,
+          managedByEnv: { stunUrl: true },
+        })}
+      />,
+    );
+    const card = page.getByRole("button", { name: /turn server/i });
+    await expect
+      .element(card.getByText("Not configured", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(card.getByText("STUN only — no TURN relay configured."))
       .toBeInTheDocument();
   });
 
@@ -138,6 +160,29 @@ describe("ServicesTab TURN server card", () => {
       .toBeInTheDocument();
     await expect
       .element(card.getByText("Unreachable", { exact: true }))
+      .toBeInTheDocument();
+  });
+
+  test("disabled TURN card is grayed, locked, and labelled Disabled", async () => {
+    mockFetch();
+    render(
+      <ServicesTab
+        data={makeData({
+          enabled: false,
+          configured: true,
+          managed: false,
+          reachable: true,
+          latencyMs: 8,
+        })}
+      />,
+    );
+    const card = page.getByRole("button", { name: /turn server/i });
+    await expect.element(card).toBeDisabled();
+    await expect
+      .element(card.getByText("Disabled", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(card.getByText("TURN is disabled in settings."))
       .toBeInTheDocument();
   });
 });
