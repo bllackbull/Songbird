@@ -33,6 +33,7 @@ import {
   Refresh,
   Rotate,
   SatelliteDish,
+  ScreenShare,
   Search,
   SquareStack,
   ToggleRight,
@@ -110,6 +111,7 @@ const SETTING_ICONS = {
   WS_HEARTBEAT_TIMEOUT_MS: Clock12,
   CALL: Phone,
   CALL_VIDEO: Video,
+  CALL_SCREEN_SHARE: ScreenShare,
   CALL_TURN: PhoneCall,
   CALL_MAX_DURATION: Clock12,
 };
@@ -197,6 +199,7 @@ const GROUP_CHILDREN = {
   ],
   calls: [
     "CALL_VIDEO",
+    "CALL_SCREEN_SHARE",
     "CALL_TURN",
     "CALL_MAX_DURATION",
   ],

@@ -740,6 +740,7 @@ export default function App() {
           pendingStatusCheckIntervalMs: data?.chatPendingStatusCheckIntervalMs,
           callsEnabled: data?.callsEnabled,
           videoCallsEnabled: data?.videoCallsEnabled,
+          screenShareEnabled: data?.screenShareEnabled,
         })
       })
       .catch(() => {

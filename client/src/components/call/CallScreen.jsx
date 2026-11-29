@@ -86,6 +86,7 @@ export const CallScreen = memo(function CallScreen({
   isRemoteScreenSharing = false,
   isScreenAudioMuted = false,
   screenShareSupported = false,
+  screenShareEnabled = true,
   canFlipCamera = false,
   onFlipCamera,
   localVideoRef,
@@ -138,8 +139,9 @@ export const CallScreen = memo(function CallScreen({
   // A shared screen arrives on the remote video track even when the peer's
   // camera is off.
   const remoteOn = !remoteCameraOff || isRemoteScreenSharing;
+  const screenShareLocked = !screenShareEnabled;
   const canShareScreen =
-    screenShareSupported && typeof onToggleScreenShare === "function";
+    screenShareSupported && screenShareEnabled && typeof onToggleScreenShare === "function";
   const isConnected = callState === "connected";
   const bothOn = isConnected && localOn && remoteOn;
   const pipSizing =
@@ -523,7 +525,13 @@ export const CallScreen = memo(function CallScreen({
         aria-disabled={!canShareScreen || undefined}
         aria-label={isScreenSharing ? "Stop sharing screen" : "Share screen"}
         aria-pressed={isScreenSharing}
-        title={canShareScreen ? undefined : "Screen sharing is not supported on this device"}
+        title={
+          screenShareLocked
+            ? "Screen sharing is disabled"
+            : canShareScreen
+              ? undefined
+              : "Screen sharing is not supported on this device"
+        }
       >
         {isScreenSharing ? (
           <ScreenShareOff size={26} />

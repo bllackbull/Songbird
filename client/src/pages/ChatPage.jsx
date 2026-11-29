@@ -1086,6 +1086,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const screenShareSupported =
     Boolean(CHAT_PAGE_CONFIG.callsEnabled) &&
     Boolean(CHAT_PAGE_CONFIG.videoCallsEnabled) &&
+    Boolean(CHAT_PAGE_CONFIG.screenShareEnabled) &&
     isScreenShareSupported();
 
   const resolvedCallPeer = useMemo(() => {
@@ -7188,6 +7189,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           screenAudioRef={screenAudioRef}
           screenAudioStreamRef={screenAudioStreamRef}
           screenShareSupported={screenShareSupported}
+          screenShareEnabled={Boolean(CHAT_PAGE_CONFIG.screenShareEnabled)}
           canFlipCamera={canFlipCamera}
           onFlipCamera={flipCamera}
           localVideoRef={localVideoRef}

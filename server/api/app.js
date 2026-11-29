@@ -40,6 +40,7 @@ function registerAppRoutes(app, deps) {
       chatPendingStatusCheckIntervalMs: Number(getSetting("CHAT_PENDING_STATUS_CHECK_INTERVAL")) || 1000,
       callsEnabled: Boolean(getSetting("CALL")),
       videoCallsEnabled: Boolean(getSetting("CALL_VIDEO")),
+      screenShareEnabled: Boolean(getSetting("CALL_SCREEN_SHARE")),
       remoteChannels: {
         // enabled/telegramConfigured/proxyConfigured stay restart-scoped
         // (Telegram credentials + remoteChannelManager are wired once at

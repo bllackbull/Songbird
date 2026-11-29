@@ -107,6 +107,7 @@ export function makeApp(overrides = {}) {
         REMOTE_CHANNEL_MEDIA_STREAM: false,
         CALL: true,
         CALL_VIDEO: true,
+        CALL_SCREEN_SHARE: true,
       };
       return overrides.settings?.[key] ?? defaults[key] ?? null;
     },

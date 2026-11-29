@@ -35,6 +35,8 @@ describe("GET /api/app/info", () => {
       chatCacheTtlHours: expect.any(Number),
       // Remote channels object
       remoteChannels: expect.any(Object),
+      // Calls
+      screenShareEnabled: expect.any(Boolean),
     });
   });
 
@@ -155,5 +157,19 @@ describe("GET /api/app/info", () => {
     const { app } = makeApp({ settings: { REMOTE_CHANNEL_MEDIA_STREAM: false } });
     const res = await request(app).get("/api/app/info");
     expect(res.body.remoteChannels.mediaStreamEnabled).toBe(false);
+  });
+
+  // ── Calls ──────────────────────────────────────────────────────────────────
+
+  test('CALL_SCREEN_SHARE=false → screenShareEnabled is false', async () => {
+    const { app } = makeApp({ settings: { CALL_SCREEN_SHARE: false } });
+    const res = await request(app).get("/api/app/info");
+    expect(res.body.screenShareEnabled).toBe(false);
+  });
+
+  test('CALL_SCREEN_SHARE unset → screenShareEnabled is true', async () => {
+    const { app } = makeApp();
+    const res = await request(app).get("/api/app/info");
+    expect(res.body.screenShareEnabled).toBe(true);
   });
 });

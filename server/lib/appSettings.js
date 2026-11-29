@@ -489,6 +489,15 @@ export const SETTING_DEFS = [
     defaultVal: true,
   },
   {
+    key: "CALL_SCREEN_SHARE",
+    type: TYPE_BOOL,
+    label: "Screen sharing",
+    description: "Allow screen sharing in calls. When off, the share button is disabled.",
+    group: "calls",
+    envKey: "CALL_SCREEN_SHARE",
+    defaultVal: true,
+  },
+  {
     key: "CALL_TURN",
     type: TYPE_BOOL,
     label: "TURN relay",

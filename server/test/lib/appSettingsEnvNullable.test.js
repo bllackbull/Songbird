@@ -167,3 +167,23 @@ describe("CALL_TURN setting", () => {
     expect(def.envLocked).toBe(true);
   });
 });
+
+// ─── CALL_SCREEN_SHARE setting ─────────────────────────────────────────────────
+
+describe("CALL_SCREEN_SHARE setting", () => {
+  test("defaults to true when env and DB are absent", () => {
+    delete process.env.CALL_SCREEN_SHARE;
+    loadSettings(() => []);
+    expect(getSetting("CALL_SCREEN_SHARE")).toBe(true);
+    const def = getAllSettings().find((d) => d.key === "CALL_SCREEN_SHARE");
+    expect(def).toMatchObject({ type: "bool", group: "calls", defaultVal: true, value: true });
+  });
+
+  test("env false overrides a DB value of true", () => {
+    process.env.CALL_SCREEN_SHARE = "false";
+    loadSettings(() => [{ key: "CALL_SCREEN_SHARE", value: "true" }]);
+    expect(getSetting("CALL_SCREEN_SHARE")).toBe(false);
+    const def = getAllSettings().find((d) => d.key === "CALL_SCREEN_SHARE");
+    expect(def.envLocked).toBe(true);
+  });
+});
