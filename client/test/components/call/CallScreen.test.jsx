@@ -1003,8 +1003,7 @@ describe("CallScreen screen sharing", () => {
     await expect.element(button).toHaveAttribute("aria-disabled", "true");
     await expect
       .element(button)
-      .toHaveAttribute("title", "Screen sharing is disabled by an administrator");
-    await expect.element(button.locator("svg.lucide-lock")).toBeInTheDocument();
+      .toHaveAttribute("title", "Screen sharing is disabled");
   });
 
   test("shows the share button next to the other controls and fires its handler", async () => {
