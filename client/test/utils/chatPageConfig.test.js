@@ -157,6 +157,27 @@ describe("setChatPageConfig — cacheTtlHours", () => {
   });
 });
 
+// ─── Screen sharing in calls ──────────────────────────────────────────────────
+
+describe("setChatPageConfig — screenShareEnabled", () => {
+  test("applies false from server response", () => {
+    setChatPageConfig({ screenShareEnabled: false });
+    expect(CHAT_PAGE_CONFIG.screenShareEnabled).toBe(false);
+  });
+
+  test("applies true from server response", () => {
+    CHAT_PAGE_CONFIG.screenShareEnabled = false;
+    setChatPageConfig({ screenShareEnabled: true });
+    expect(CHAT_PAGE_CONFIG.screenShareEnabled).toBe(true);
+  });
+
+  test("ignores non-boolean values", () => {
+    const before = CHAT_PAGE_CONFIG.screenShareEnabled;
+    setChatPageConfig({ screenShareEnabled: "false" });
+    expect(CHAT_PAGE_CONFIG.screenShareEnabled).toBe(before);
+  });
+});
+
 // ─── No-op on missing / undefined fields ─────────────────────────────────────
 
 describe("setChatPageConfig — partial payloads leave untouched fields unchanged", () => {

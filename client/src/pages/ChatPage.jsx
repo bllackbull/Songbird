@@ -71,7 +71,11 @@ import {
   isMessageFromOtherUser,
   isRemoteChannelMessage,
 } from "../utils/messageOwnership.js";
-import { normalizeUuid, isValidUuid } from "../utils/uuidUtils.js";
+import {
+  normalizeUuid,
+  isValidUuid,
+  resolveServerMessageId,
+} from "../utils/uuidUtils.js";
 import {
   createDmChat,
   discoverUsersAndGroups,
@@ -1082,6 +1086,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const screenShareSupported =
     Boolean(CHAT_PAGE_CONFIG.callsEnabled) &&
     Boolean(CHAT_PAGE_CONFIG.videoCallsEnabled) &&
+    Boolean(CHAT_PAGE_CONFIG.screenShareEnabled) &&
     isScreenShareSupported();
 
   const resolvedCallPeer = useMemo(() => {
@@ -3715,7 +3720,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   );
 
   async function performDeleteMessage(message, scope = "self") {
-    const messageId = normalizeUuid(message?.id || message?._serverId) || null;
+    const messageId = resolveServerMessageId(message);
     if (!activeChatId || !messageId || !user?.username) return;
     setMessageDeleteScopeOpen(false);
     setPendingDeleteMessage(null);
@@ -7184,6 +7189,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           screenAudioRef={screenAudioRef}
           screenAudioStreamRef={screenAudioStreamRef}
           screenShareSupported={screenShareSupported}
+          screenShareEnabled={Boolean(CHAT_PAGE_CONFIG.screenShareEnabled)}
           canFlipCamera={canFlipCamera}
           onFlipCamera={flipCamera}
           localVideoRef={localVideoRef}

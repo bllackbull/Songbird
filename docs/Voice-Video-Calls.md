@@ -18,6 +18,8 @@ WebRTC establishes an encrypted direct peer-to-peer connection between two parti
 
 ## Configuration
 
+You can set these in your `.env` file, or configure them from **Admin Panel → Services → TURN server** (see below). Env vars take precedence over panel values.
+
 Add the following environment variables to your `.env` file:
 
 ```txt
@@ -41,8 +43,8 @@ There are two ways to provide TURN relaying; pick **one** of them:
 
 If neither is configured, calls use the default STUN server only.
 
-:::tip Health check
-When configured, you can verify your TURN server's health, latency, and reachability at any time from the **Services** tab in the Admin Panel.
+:::tip Configure TURN in the Admin Panel
+Owners and admins can open **Admin Panel → Services → TURN server** to configure TURN without editing `.env` or restarting.
 :::
 
 ### Disabling calls
@@ -51,6 +53,8 @@ Calls can be turned off per server via environment variables (or the admin panel
 
 - `CALL` (default `true`): when off, calls are disabled entirely — the API rejects call starts and call buttons are shown as disabled in the UI.
 - `CALL_VIDEO` (default `true`): when off, video calls are rejected while voice calls stay available.
+- `CALL_SCREEN_SHARE` (default `true`): when off, screen sharing is disabled.
+- `CALL_TURN` (default `true`): when off, no TURN relay is used for calls — only STUN.
 - `CALL_MAX_DURATION` (default `0` = unlimited): automatically ends connected calls after this many minutes (1–1440).
 
 ### When is a TURN server required?
@@ -194,5 +198,5 @@ Restart your Songbird server to apply changes.
 - **Incoming Call Notifications:** In-app incoming call alerts with Accept and Decline buttons, plus a system push notification when the app is in the background.
 
 :::info Screen sharing support
-Screen sharing uses the browser's `getDisplayMedia` API, which desktop browsers (Chrome, Edge, Firefox, Safari) provide. Most mobile browsers (Chrome on Android, Safari on iOS) do not offer it yet, so the share button is disabled there. Mobile users can still watch a screen that someone else shares. Because screen sharing sends video, it is unavailable when `CALL_VIDEO` is off.
+Screen sharing uses the browser's `getDisplayMedia` API, which desktop browsers (Chrome, Edge, Firefox, Safari) provide. Most mobile browsers (Chrome on Android, Safari on iOS) do not offer it yet, so the share button is disabled there. Mobile users can still watch a screen that someone else shares. Because screen sharing sends video, it is unavailable when `CALL_VIDEO` is off, and it can be disabled entirely with `CALL_SCREEN_SHARE`.
 :::

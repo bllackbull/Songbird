@@ -987,6 +987,25 @@ describe("CallScreen screen sharing", () => {
     await expect.element(button).toHaveAttribute("aria-disabled", "true");
   });
 
+  test("locks the share button when screen sharing is disabled by an administrator", async () => {
+    render(
+      <CallScreen
+        {...makeProps({
+          callState: "connected",
+          onToggleScreenShare: vi.fn(),
+          screenShareSupported: true,
+          screenShareEnabled: false,
+        })}
+      />,
+    );
+    const button = page.getByRole("button", { name: "Share screen" });
+    await expect.element(button).toBeDisabled();
+    await expect.element(button).toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(button)
+      .toHaveAttribute("title", "Screen sharing is disabled");
+  });
+
   test("shows the share button next to the other controls and fires its handler", async () => {
     const onToggleScreenShare = vi.fn();
     render(

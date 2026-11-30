@@ -1360,10 +1360,12 @@ setup_test_git_repo() {
 @test "update_songbird: git mode prompt downgrade when up to date (declined)" {
   setup_test_git_repo
   local hash="abcd1234abcd1234abcd1234abcd1234abcd1234"
+  local git_calls_file="$TEST_DIR/git-calls"
+  touch "$git_calls_file"
   run_in_install_dir_output() {
     printf "%s\n" "$hash"
   }
-  run_in_install_dir() { return 0; }
+  run_in_install_dir() { printf "%s\n" "$*" >> "$git_calls_file"; return 0; }
   prompt_source_mode() { SOURCE_MODE="github"; }
   ensure_songbird_stopped_for_update() { return 0; }
   prompt_yes_no() {
@@ -1380,6 +1382,7 @@ setup_test_git_repo() {
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Songbird is already up to date." ]]
   [[ "$output" =~ "No rebuild needed." ]]
+  if grep -Fq "checkout" "$git_calls_file"; then false; fi
 }
 
 @test "update_songbird: git mode prompt downgrade when up to date (accepted)" {
@@ -1433,7 +1436,59 @@ setup_test_git_repo() {
   run update_songbird
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Downgrade requested." ]]
-  grep -Fq "git checkout refs/tags/v0.11.4" "$git_calls_file"
+  grep -Fq "git checkout -f refs/tags/v0.11.4" "$git_calls_file"
+}
+
+@test "update_songbird: git mode update forces checkout of main" {
+  setup_test_git_repo
+  local local_hash="aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
+  local remote_hash="bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+  local git_calls_file="$TEST_DIR/git-calls"
+  touch "$git_calls_file"
+
+  run_in_install_dir_output() {
+    case "$*" in
+      *"git rev-parse HEAD"*) printf "%s\n" "$local_hash" ;;
+      *"git rev-parse origin/main"*) printf "%s\n" "$remote_hash" ;;
+      *) return 1 ;;
+    esac
+  }
+  run_in_install_dir() { printf "%s\n" "$*" >> "$git_calls_file"; return 0; }
+  prompt_source_mode() { SOURCE_MODE="github"; }
+  ensure_songbird_stopped_for_update() { return 0; }
+  prompt_yes_no() { if [[ "$1" == *"backup"* ]]; then printf "no"; fi; }
+  install_songbird_dependencies() { return 0; }
+  ensure_vapid_keys() { return 0; }
+  run_migrations() { return 0; }
+  ensure_service_user_exists() { return 0; }
+  apply_ownership() { return 0; }
+  install_global_command_from_path() { return 0; }
+  configure_systemd_service() { return 0; }
+  show_deployment_success_frame() { return 0; }
+  press_enter_to_continue() { return 0; }
+  systemctl() { return 0; }
+  export -f run_in_install_dir_output run_in_install_dir prompt_source_mode ensure_songbird_stopped_for_update prompt_yes_no install_songbird_dependencies ensure_vapid_keys run_migrations ensure_service_user_exists apply_ownership install_global_command_from_path configure_systemd_service show_deployment_success_frame press_enter_to_continue systemctl
+
+  run update_songbird
+  [ "$status" -eq 0 ]
+  grep -Fq "git checkout -f main" "$git_calls_file"
+  grep -Fq "git pull --ff-only origin main" "$git_calls_file"
+  if grep -Eq "git clean|reset --hard" "$git_calls_file"; then false; fi
+}
+
+@test "clone_repo: existing checkout is forced before pull" {
+  local git_calls_file="$TEST_DIR/git-calls"
+  touch "$git_calls_file"
+  mkdir -p "$INSTALL_DIR/.git"
+
+  run_in_install_dir() { printf "%s\n" "$*" >> "$git_calls_file"; return 0; }
+  export -f run_in_install_dir
+
+  run clone_repo
+  [ "$status" -eq 0 ]
+  grep -Fq "git checkout -f main" "$git_calls_file"
+  grep -Fq "git pull --ff-only origin main" "$git_calls_file"
+  if grep -Eq "git clean|reset --hard" "$git_calls_file"; then false; fi
 }
 
 @test "update_songbird: offline mode prompt downgrade when zip version is lower (declined)" {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# songbird-deploy-version: 0.13.3
+# songbird-deploy-version: 0.13.4
 
 set -uo pipefail
 
@@ -1730,7 +1730,7 @@ clone_repo() {
   if run_as_root test -d "$INSTALL_DIR/.git"; then
     log "Repository exists at ${INSTALL_DIR}. Updating source..."
     run_in_install_dir "git fetch --all --prune" || return 1
-    run_in_install_dir "git checkout main" || return 1
+    run_in_install_dir "git checkout -f main" || return 1
     run_in_install_dir "git pull --ff-only origin main" || return 1
     return 0
   fi
@@ -3835,7 +3835,7 @@ update_songbird() {
     log "Downgrade requested. Preparing to downgrade Songbird to ${target_version}..."
     preserve_backup_and_restore_data
 
-    if ! run_in_install_dir "git checkout ${target_ref}"; then
+    if ! run_in_install_dir "git checkout -f ${target_ref}"; then
       warn "Failed to checkout ${target_version}."
       press_enter_to_continue
       return 1
@@ -3846,7 +3846,7 @@ update_songbird() {
     preserve_backup_and_restore_data
 
     # Ensure we're on main branch and pull latest
-    if ! run_in_install_dir "git checkout main"; then
+    if ! run_in_install_dir "git checkout -f main"; then
       warn "Failed to checkout main branch."
       press_enter_to_continue
       return 1

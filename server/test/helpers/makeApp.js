@@ -107,6 +107,7 @@ export function makeApp(overrides = {}) {
         REMOTE_CHANNEL_MEDIA_STREAM: false,
         CALL: true,
         CALL_VIDEO: true,
+        CALL_SCREEN_SHARE: true,
       };
       return overrides.settings?.[key] ?? defaults[key] ?? null;
     },
@@ -237,6 +238,7 @@ export function makeApp(overrides = {}) {
       pendingUploadsStore.push(rec);
       return rec;
     },
+    isPendingUploadOwner: () => false,
     removePendingPresignedUploads: (keys = []) => {
       const keySet = new Set((Array.isArray(keys) ? keys : [keys]).map((k) => (typeof k === "string" ? k : k?.storageKey || k?.storage_key)));
       for (let i = pendingUploadsStore.length - 1; i >= 0; i--) {
@@ -441,6 +443,7 @@ export function makeApp(overrides = {}) {
     // registers admin routes. Production resolves this once during startup.
     getServiceControlStatus: () => ({ available: false, reason: "systemctl not available." }),
     dbGetAllSettings: () => [],
+    resolveTurnConfig: async () => null,
     dbGetSetting: () => null,
     dbSetSetting: () => {},
     dbDeleteSetting: () => {},

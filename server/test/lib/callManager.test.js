@@ -104,6 +104,58 @@ describe("callManager", () => {
       expect(fetchIce).toHaveBeenCalledOnce();
     });
 
+    it("uses config saved in the admin panel when a resolver is injected", async () => {
+      const savedManager = createCallManager({
+        ...mockDeps,
+        resolveTurnConfig: async () => ({
+          stunUrl: "stun:saved.stun.org:19302",
+          turnUrl: "turn:saved.turn.org:3478",
+          username: "saved-user",
+          credential: "saved-pass",
+          tokenId: "",
+          apiToken: "",
+          managedByEnv: {},
+        }),
+      });
+      expect(await savedManager.resolveIceServers()).toEqual([
+        { urls: "stun:saved.stun.org:19302" },
+        {
+          urls: "turn:saved.turn.org:3478",
+          username: "saved-user",
+          credential: "saved-pass",
+        },
+      ]);
+    });
+
+    it("mints Cloudflare credentials with keys saved in the admin panel", async () => {
+      const fetchIce = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              iceServers: [{ urls: "turn:cf.example.com", username: "u", credential: "c" }],
+            }),
+        }),
+      );
+      const savedCfManager = createCallManager({
+        ...mockDeps,
+        fetch: fetchIce,
+        resolveTurnConfig: async () => ({
+          stunUrl: "stun:stun.l.google.com:19302",
+          turnUrl: "",
+          username: "",
+          credential: "",
+          tokenId: "saved-key",
+          apiToken: "saved-token",
+          managedByEnv: {},
+        }),
+      });
+      expect(await savedCfManager.resolveIceServers()).toEqual([
+        { urls: "turn:cf.example.com", username: "u", credential: "c" },
+      ]);
+      expect(fetchIce.mock.calls[0][0]).toContain("/keys/saved-key/");
+    });
+
     it("falls back to static config when the Cloudflare request fails", async () => {
       const cfManager = createCallManager({
         ...mockDeps,
@@ -112,6 +164,74 @@ describe("callManager", () => {
       });
       const servers = await cfManager.resolveIceServers();
       expect(servers).toEqual([{ urls: "stun:stun.l.google.com:19302" }]);
+    });
+
+    it("returns STUN only when TURN is disabled via settings, even with static env TURN", async () => {
+      const manager = createCallManager({
+        ...mockDeps,
+        getSetting: (key) => (key === "CALL_TURN" ? false : true),
+        env: {
+          TURN_STUN_URL: "stun:custom.stun.org:19302",
+          TURN_URL: "turn:custom.turn.org:3478",
+          TURN_USERNAME: "u",
+          TURN_CREDENTIAL: "c",
+        },
+      });
+      expect(await manager.resolveIceServers()).toEqual([
+        { urls: "stun:custom.stun.org:19302" },
+      ]);
+    });
+
+    it("returns STUN only when TURN is disabled and a panel config exists", async () => {
+      const manager = createCallManager({
+        ...mockDeps,
+        getSetting: (key) => (key === "CALL_TURN" ? false : true),
+        resolveTurnConfig: async () => ({
+          stunUrl: "stun:saved.stun.org:19302",
+          turnUrl: "turn:saved.turn.org:3478",
+          username: "saved-user",
+          credential: "saved-pass",
+          tokenId: "",
+          apiToken: "",
+          managedByEnv: {},
+        }),
+      });
+      expect(await manager.resolveIceServers()).toEqual([
+        { urls: "stun:saved.stun.org:19302" },
+      ]);
+    });
+
+    it("does not mint Cloudflare credentials when TURN is disabled", async () => {
+      const fetchIce = vi.fn();
+      const manager = createCallManager({
+        ...mockDeps,
+        getSetting: (key) => (key === "CALL_TURN" ? false : true),
+        fetch: fetchIce,
+        env: { TURN_TOKEN_ID: "key", TURN_API_TOKEN: "secret" },
+      });
+      expect(await manager.resolveIceServers()).toEqual([
+        { urls: "stun:stun.l.google.com:19302" },
+      ]);
+      expect(fetchIce).not.toHaveBeenCalled();
+    });
+
+    it("reads CALL_TURN on each resolution so panel changes apply without restart", async () => {
+      let turnEnabled = true;
+      const manager = createCallManager({
+        ...mockDeps,
+        getSetting: (key) => (key === "CALL_TURN" ? turnEnabled : true),
+        env: {
+          TURN_STUN_URL: "stun:custom.stun.org:19302",
+          TURN_URL: "turn:custom.turn.org:3478",
+          TURN_USERNAME: "u",
+          TURN_CREDENTIAL: "c",
+        },
+      });
+      expect(await manager.resolveIceServers()).toHaveLength(2);
+      turnEnabled = false;
+      expect(await manager.resolveIceServers()).toEqual([
+        { urls: "stun:custom.stun.org:19302" },
+      ]);
     });
   });
 

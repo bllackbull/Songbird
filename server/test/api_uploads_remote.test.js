@@ -463,6 +463,7 @@ describe("Remote Uploads & File Management Routes", () => {
         message_id: messageUuid,
         storage_driver: "s3",
         storage_key: "uploads/raw.mp4",
+        stored_name: "raw.mp4",
         processing_status: "pending",
         mime_type: "video/mp4",
       };
@@ -519,8 +520,8 @@ describe("Remote Uploads & File Management Routes", () => {
               width: 1280,
               height: 720,
               durationSeconds: 15.4,
-              thumbUrl: "https://cdn.example.com/thumbs/thumb21.jpg",
-              url: "https://cdn.example.com/transcoded/video21.mp4",
+              thumbUrl: `/api/uploads/thumbs/${fileUuid}`,
+              url: "/api/uploads/messages/raw.mp4",
             }),
           ]),
         }),
@@ -603,6 +604,8 @@ describe("Remote Uploads & File Management Routes", () => {
       const customApp = makeApp({
         deps: {
           storageProvider: mockRemoteProvider,
+          requireSession: async () => ({ id: "user-1" }),
+          isPendingUploadOwner: () => true,
           findMessageFileById: (id) => (String(id) === fileUuid ? fileRecord : null),
           adminGetRow: () => fileRecord,
         },
@@ -629,6 +632,8 @@ describe("Remote Uploads & File Management Routes", () => {
       const customApp = makeApp({
         deps: {
           storageProvider: mockRemoteProvider,
+          requireSession: async () => ({ id: "user-1" }),
+          isPendingUploadOwner: () => true,
           findMessageFileById: (id) => (String(id) === fileUuid ? fileRecord : null),
           adminGetRow: () => fileRecord,
         },
@@ -674,6 +679,8 @@ describe("Remote Uploads & File Management Routes", () => {
           deps: {
             storageProvider: mockRemoteProvider,
             storageEncryption: enc,
+            requireSession: async () => ({ id: "user-1" }),
+            isPendingUploadOwner: () => true,
             findMessageFileById: (id) =>
               String(id) === fileUuid ? fileRecord : null,
             adminGetRow: () => fileRecord,
@@ -740,7 +747,12 @@ describe("Remote Uploads & File Management Routes", () => {
         storageEncryption: { decryptFileToBuffer: () => null, getDecryptedFileSize: () => 0 },
         storageProvider: mockRemoteProvider,
       });
-      uploadTools.registerUploadRoutes(customApp.app, { adminGetRow: () => fileRecord });
+      uploadTools.registerUploadRoutes(customApp.app, {
+        adminGetRow: () => ({ ...fileRecord, chat_id: "chat-1" }),
+        adminGetAll: () => [{ ...fileRecord, chat_id: "chat-1" }],
+        requireSession: async () => ({ id: "user-1" }),
+        isMember: async () => true,
+      });
 
       const res = await request(customApp.app).get(`/api/uploads/messages/${storedName}`);
 

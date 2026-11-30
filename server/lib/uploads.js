@@ -390,28 +390,63 @@ export function createUploadTools({
     );
   };
 
-  const registerUploadRoutes = (app, { adminGetRow }) => {
+  const registerUploadRoutes = (app, { adminGetRow, adminGetAll, requireSession, isMember }) => {
     app.get(
       "/api/uploads/messages/:storedName",
       uploadDownloadLimiter,
       async (req, res) => {
+        const session = await requireSession(req, res);
+        if (!session) return;
+
         const storedName = path.basename(
           String(req.params?.storedName || "").trim(),
         );
         if (!storedName) return res.status(404).end();
 
         const filePath = path.join(uploadRootDir, storedName);
+        const forceDownload =
+          String(req.query?.download || "").toLowerCase() === "1" ||
+          String(req.query?.download || "").toLowerCase() === "true";
 
-        let row = null;
+        let rows = [];
         try {
-          const rawRow = adminGetRow(
-            dbKnex("chat_message_files")
-              .select("original_name", "mime_type", "storage_key", "storage_driver")
-              .where("stored_name", storedName)
-              .first(),
+          const rawRows = adminGetAll(
+            dbKnex("chat_message_files as cmf")
+              .join("chat_messages as m", "m.id", "cmf.message_id")
+              .select(
+                "cmf.original_name",
+                "cmf.mime_type",
+                "cmf.storage_key",
+                "cmf.storage_driver",
+                "m.chat_id",
+              )
+              .where("cmf.stored_name", storedName),
           );
-          row = (rawRow && typeof rawRow.then === "function") ? await rawRow : rawRow;
+          rows = (rawRows && typeof rawRows.then === "function") ? await rawRows : rawRows || [];
         } catch (_) {}
+
+        if (!rows.length) return res.status(404).end();
+
+        // A bare download URL must not grant access: only chat members may read
+        // files sent in that chat, even if someone shares the link externally.
+        // Forwarded copies reuse the stored name, so check every chat that has
+        // this file rather than trusting a single row.
+        const userId = session.id ?? session.userId ?? session.user?.id ?? session.user_id;
+        let row = null;
+        for (const candidate of rows) {
+          const rawMember = isMember(candidate.chat_id, userId);
+          const member = rawMember && typeof rawMember.then === "function" ? await rawMember : rawMember;
+          if (member) {
+            row = candidate;
+            break;
+          }
+        }
+        if (!row) return res.status(403).end();
+
+        const originalName = buildDownloadFilename(row?.original_name);
+        const fallbackName = buildAsciiFallbackFilename(originalName);
+        const contentDisposition =
+          `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`;
 
         const driver = row?.storage_driver || row?.storageDriver;
         if (
@@ -422,7 +457,15 @@ export function createUploadTools({
         ) {
           try {
             const key = row?.storage_key || `uploads/messages/${storedName}`;
-            const url = await storageProvider.getDownloadUrl(key);
+            const url = await storageProvider.getDownloadUrl(key, {
+              expiresIn: 300,
+              forcePresigned: true,
+              // Let the storage server force a download; a cross-origin 302
+              // would otherwise make browsers ignore <a download> and navigate.
+              ...(forceDownload
+                ? { responseContentDisposition: contentDisposition }
+                : {}),
+            });
             if (url && url !== `/api/uploads/messages/${storedName}`) {
               return res.redirect(302, url);
             }
@@ -430,8 +473,6 @@ export function createUploadTools({
         }
 
         if (!fs.existsSync(filePath)) return res.status(404).end();
-        const originalName = buildDownloadFilename(row?.original_name);
-        const fallbackName = buildAsciiFallbackFilename(originalName);
         const mimeType = String(row?.mime_type || "").trim();
         const ext = path.extname(storedName).toLowerCase();
 
@@ -444,15 +485,8 @@ export function createUploadTools({
           res.type(mimeType);
         }
 
-        const forceDownload =
-          String(req.query?.download || "").toLowerCase() === "1" ||
-          String(req.query?.download || "").toLowerCase() === "true";
         if (forceDownload || !SAFE_INLINE_MESSAGE_EXTENSIONS.has(ext)) {
-          const encoded = encodeURIComponent(originalName);
-          res.setHeader(
-            "Content-Disposition",
-            `attachment; filename="${fallbackName}"; filename*=UTF-8''${encoded}`,
-          );
+          res.setHeader("Content-Disposition", contentDisposition);
         }
 
         const totalSize = storageEncryption.getDecryptedFileSize(filePath);

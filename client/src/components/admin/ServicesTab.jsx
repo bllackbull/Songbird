@@ -14,6 +14,7 @@ import Tooltip from "../common/Tooltip.jsx";
 import { api } from "./adminShared.js";
 import { SectionHeading } from "./AdminCommon.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
+import TurnSetupModal from "./TurnSetupModal.jsx";
 
 // ─── Status badge — mirrors ActionsTab ───────────────────────────────────────
 
@@ -96,6 +97,7 @@ const ServicesTab = forwardRef(function ServicesTab(
 ) {
   const [rowStatus, setRowStatus] = useState({});
   const [setupOpen, setSetupOpen] = useState(false);
+  const [turnSetupOpen, setTurnSetupOpen] = useState(false);
   const statusTimers = useRef({});
 
   const flashStatus = (key, type, label, ms = 3000) => {
@@ -200,26 +202,20 @@ const ServicesTab = forwardRef(function ServicesTab(
 
   const isTurnConfigured = Boolean(turn?.configured);
   const turnReachable = turn?.reachable;
-  const turnDescription = !isTurnConfigured
-    ? "STUN only — no TURN relay configured."
-    : turnReachable === false
-      ? "Configured but unreachable."
-      : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
-        (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
-
-  const handleTurnCheck = async () => {
-    flashStatus("turn", "busy", "Checking…");
-    try {
-      const payload = await api.get("/api/admin/services");
-      if (payload?.turn?.reachable === false) {
-        flashStatus("turn", "error", "Unreachable");
-      } else {
-        flashStatus("turn", "success", "Active");
-      }
-    } catch {
-      flashStatus("turn", "error", "Check failed");
-    }
-  };
+  const turnDisabled = turn?.enabled === false;
+  const turnEnvManaged = Boolean(
+    turn?.managedByEnv && Object.values(turn.managedByEnv).some(Boolean),
+  );
+  const turnDescription = turnDisabled
+    ? "TURN is disabled in settings."
+    : !isTurnConfigured
+      ? "STUN only — no TURN relay configured."
+      : turnEnvManaged
+        ? "TURN settings are set in .env"
+        : turnReachable === false
+          ? "Configured but unreachable."
+          : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
+            (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
 
   return (
     <div className="space-y-5">
@@ -301,17 +297,21 @@ const ServicesTab = forwardRef(function ServicesTab(
             iconAnim="icon-anim-sway"
             label="TURN server"
             description={turnDescription}
-            onClick={handleTurnCheck}
-            disabled={!isTurnConfigured}
+            onClick={() => setTurnSetupOpen(true)}
+            disabled={turnDisabled}
             status={
-              !isTurnConfigured
+              turnDisabled
                 ? { type: "error", label: "Disabled" }
-                : rowStatus.turn ||
-                  (turn
-                    ? turnReachable === false
-                      ? { type: "error", label: "Unreachable" }
-                      : { type: "success", label: "Active" }
-                    : null)
+                : !isTurnConfigured
+                  ? { type: "error", label: "Not configured" }
+                  : turnEnvManaged
+                    ? { type: "env" }
+                    : rowStatus.turn ||
+                      (turn
+                        ? turnReachable === false
+                          ? { type: "error", label: "Unreachable" }
+                          : { type: "success", label: "Active" }
+                        : null)
             }
           />
         </div>
@@ -319,6 +319,11 @@ const ServicesTab = forwardRef(function ServicesTab(
       <RemoteChannelSetupModal
         open={setupOpen}
         onClose={() => setSetupOpen(false)}
+        onChanged={() => onMutated?.()}
+      />
+      <TurnSetupModal
+        open={turnSetupOpen}
+        onClose={() => setTurnSetupOpen(false)}
         onChanged={() => onMutated?.()}
       />
     </div>

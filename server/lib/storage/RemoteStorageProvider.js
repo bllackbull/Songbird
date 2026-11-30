@@ -209,7 +209,7 @@ export class RemoteStorageProvider extends StorageProvider {
   async getDownloadUrl(fileKey, options = {}) {
     const cleanKey = String(fileKey || "").replace(/^\//, "");
 
-    if (this.publicUrl) {
+    if (this.publicUrl && !options?.forcePresigned) {
       const base = this.publicUrl.replace(/\/$/, "");
       return `${base}/${cleanKey}`;
     }
@@ -218,6 +218,9 @@ export class RemoteStorageProvider extends StorageProvider {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: cleanKey,
+      ...(options?.responseContentDisposition
+        ? { ResponseContentDisposition: options.responseContentDisposition }
+        : {}),
     });
 
     return await getSignedUrl(this.client, command, { expiresIn });

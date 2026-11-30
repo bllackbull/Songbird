@@ -6,7 +6,7 @@ import { dbKnex } from "../db/knex.js";
 import { dispatchMediaWorkerJob } from "../lib/mediaWorker.js";
 import { ensureBucketCorsForRequest } from "../lib/bucketCors.js";
 import { resolveWebhookCallbackUrl } from "../lib/webhookUrl.js";
-import { resolveThumbUrl } from "../lib/thumbUrl.js";
+import { resolveThumbUrl, isAppEncryptedType } from "../lib/thumbUrl.js";
 import { readEnvBool } from "../settings/env.js";
 
 export function registerRemoteUploadRoutes(app, deps) {
@@ -21,6 +21,7 @@ export function registerRemoteUploadRoutes(app, deps) {
     findMessageFileById,
     emitChatEvent,
     recordPendingPresignedUpload,
+    isPendingUploadOwner,
     storageProcessingMode = "auto",
     s3ProcessingMode = "auto",
     webhookSecret,
@@ -38,6 +39,7 @@ export function registerRemoteUploadRoutes(app, deps) {
       null,
     requireSession,
     getSessionFromRequest,
+    isMember,
     storageEncryption = defaultStorageEncryption,
     enqueueVideoTranscodeJob = deps.enqueueVideoTranscodeJob,
     listMessageFilesByMessageIds = deps.listMessageFilesByMessageIds,
@@ -347,7 +349,7 @@ export function registerRemoteUploadRoutes(app, deps) {
         try {
           recordPendingPresignedUpload({
             storageKey: finalStorageKey,
-            userId: session?.userId || null,
+            userId: session?.id || session?.userId || null,
           });
         } catch (_) {}
       } else if (typeof adminRun === "function") {
@@ -355,7 +357,7 @@ export function registerRemoteUploadRoutes(app, deps) {
           callAdminRun(
             dbKnex("pending_presigned_uploads").insert({
               storage_key: finalStorageKey,
-              user_id: session?.userId || null,
+              user_id: session?.id || session?.userId || null,
               created_at: new Date().toISOString(),
             }),
           );
@@ -510,6 +512,9 @@ export function registerRemoteUploadRoutes(app, deps) {
     const fileId = req.params?.fileId;
     if (!fileId) return res.status(404).end();
 
+    const session = await authenticateSession(req, res);
+    if (!session) return;
+
     let file = null;
     if (typeof findMessageFileById === "function") {
       const raw = findMessageFileById(fileId);
@@ -520,6 +525,22 @@ export function registerRemoteUploadRoutes(app, deps) {
       file = raw && typeof raw.then === "function" ? await raw : raw;
     }
     if (!file) return res.status(404).end();
+
+    const userId = session.id ?? session.userId ?? session.user?.id ?? session.user_id;
+    let chatId = file.chat_id || file.chatId || null;
+    if (!chatId && file.message_id) {
+      const rawChat = callAdminGetRow(
+        dbKnex("chat_messages")
+          .select("chat_id")
+          .where("id", file.message_id)
+          .first(),
+      );
+      const resolvedChat = rawChat && typeof rawChat.then === "function" ? await rawChat : rawChat;
+      chatId = resolvedChat?.chat_id || null;
+    }
+    const rawMember = typeof isMember === "function" ? isMember(chatId, userId) : false;
+    const member = rawMember && typeof rawMember.then === "function" ? await rawMember : rawMember;
+    if (!member) return res.status(403).end();
 
     const thumbKey = file.thumb_storage_key || file.thumbStorageKey;
     if (!thumbKey) return res.status(404).end();
@@ -569,7 +590,16 @@ export function registerRemoteUploadRoutes(app, deps) {
       ) {
         return res.status(404).end();
       }
-      const url = await storageProvider.getDownloadUrl(thumbKey);
+      const url = await storageProvider.getDownloadUrl(thumbKey, {
+        expiresIn: 300,
+        forcePresigned: true,
+      });
+      if (!isAppEncryptedType(file.encryption_type || file.encryptionType)) {
+        // Plaintext thumbs go straight to storage; no server-side buffering.
+        // Don't cache the redirect — its target expires in five minutes.
+        res.setHeader("Cache-Control", "no-store");
+        return res.redirect(302, url);
+      }
       const fetchImpl = deps.fetch || globalThis.fetch;
       const resp = await fetchImpl(url);
       if (!resp || !resp.ok) return res.status(502).end();
@@ -686,24 +716,13 @@ export function registerRemoteUploadRoutes(app, deps) {
               ? thumbStorageKey
               : (f.thumb_storage_key || f.thumbStorageKey);
             const storedName = f.stored_name || f.storedName || "";
-            let fileUrl = storedName ? `/api/uploads/messages/${storedName}` : null;
-            let thumbUrl = await resolveThumbUrl({
+            const fileUrl = storedName ? `/api/uploads/messages/${storedName}` : null;
+            const thumbUrl = await resolveThumbUrl({
               storageProvider,
               file: f,
               thumbKey,
               fileId: f?.id ?? fileId,
             });
-            if (
-              (driver === "remote" || driver === "s3") &&
-              storageProvider &&
-              typeof storageProvider.getDownloadUrl === "function"
-            ) {
-              if (sKey) {
-                try {
-                  fileUrl = await storageProvider.getDownloadUrl(sKey);
-                } catch (_) {}
-              }
-            }
             const isThisPending = isTargetFile
               ? finalStatus === "pending"
               : (f.processing_status || f.processingStatus) === "pending";
@@ -855,6 +874,17 @@ export function registerRemoteUploadRoutes(app, deps) {
       fileId = 1;
     }
 
+    // The file row is still unattached (message_id 0). Record who uploaded it
+    // so only they can preview it until a message claims it.
+    if (typeof recordPendingPresignedUpload === "function") {
+      try {
+        recordPendingPresignedUpload({
+          storageKey: generatedKey,
+          userId: session?.id || session?.userId || null,
+        });
+      } catch (_) {}
+    }
+
     return res.json({
       success: true,
       fileId,
@@ -871,6 +901,9 @@ export function registerRemoteUploadRoutes(app, deps) {
   app.get("/api/uploads/file/:id", async (req, res) => {
     const idParam = req.params?.id;
     if (!idParam) return res.status(404).end();
+
+    const session = await authenticateSession(req, res);
+    if (!session) return;
 
     let file = null;
     if (typeof findMessageFileById === "function") {
@@ -890,6 +923,33 @@ export function registerRemoteUploadRoutes(app, deps) {
 
     if (!file) return res.status(404).end();
 
+    const userId = session.id ?? session.userId ?? session.user?.id ?? session.user_id;
+    let chatId = file.chat_id || file.chatId || null;
+    if (!chatId && file.message_id && String(file.message_id) !== "0") {
+      const rawChat = callAdminGetRow(
+        dbKnex("chat_messages")
+          .select("chat_id")
+          .where("id", file.message_id)
+          .first(),
+      );
+      const resolvedChat = rawChat && typeof rawChat.then === "function" ? await rawChat : rawChat;
+      chatId = resolvedChat?.chat_id || null;
+    }
+
+    let allowed = false;
+    if (chatId && typeof isMember === "function") {
+      const rawMember = isMember(chatId, userId);
+      allowed = rawMember && typeof rawMember.then === "function" ? await rawMember : rawMember;
+    } else if (typeof isPendingUploadOwner === "function") {
+      // Unattached uploads are previews: only the uploader may read them.
+      const rawOwner = isPendingUploadOwner(
+        file.storage_key || file.storageKey,
+        userId,
+      );
+      allowed = rawOwner && typeof rawOwner.then === "function" ? await rawOwner : rawOwner;
+    }
+    if (!allowed) return res.status(403).end();
+
     const driver = file.storage_driver || file.storageDriver;
     if (driver === "s3" || driver === "remote") {
       if (
@@ -904,6 +964,7 @@ export function registerRemoteUploadRoutes(app, deps) {
       try {
         const downloadUrl = await storageProvider.getDownloadUrl(
           file.storage_key,
+          { expiresIn: 300, forcePresigned: true },
         );
 
         const encType = file.encryption_type || "remote";
