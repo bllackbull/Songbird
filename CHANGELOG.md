@@ -1,3 +1,20 @@
+## 0.13.4
+
+### New Features
+
+- 🌐 Configure TURN servers from the admin panel Services tab
+- 🎛️ Admin toggles to manage TURN relaying and screen sharing features in calls
+
+### Bug Fixes
+
+- 🔒️ Require chat membership to download message files, thumbnails and upload previews
+- 🔗 Serve direct remote downloads as attachments via presigned URLs
+- 🎬 Reconcile transcoded videos from storage when the worker webhook is lost
+- 💬 Resolve the server message ID before the client ID to fix message actions
+- 📱 Prevent a system-back race from closing the delete modal and chat
+- 🔒 Serve non-raster avatar files as downloads instead of inline
+- 📥 Discord local changes before updates in the installer script
+
 ## 0.13.3
 
 ### New Features
