@@ -20,12 +20,12 @@
     "test:ui": "vitest --ui"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1159.0"
+    "@aws-sdk/client-s3": "^3.1179.0"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.0.5",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.0.5",
-    "supertest": "^7.3.1",
+    "supertest": "^7.3.2",
     "vitest": "^5.0.5"
   }
 }
