@@ -32,7 +32,7 @@ Configure your PaaS deployment with the following runtime commands:
   ```bash
   npm --prefix server run start
   ```
-- **Environment / Node Version:** Node.js `>=24.18.0`
+- **Environment / Node Version:** Node.js `>=26.13.0`
 
 ### Persistence & Storage Strategy
 

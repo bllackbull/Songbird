@@ -114,7 +114,7 @@ Songbird provides an official, lightweight standalone Media Worker container ima
 bllackbull/songbird-worker:latest
 ```
 
-This dedicated Alpine Linux-based image (~120 MB) comes pre-configured with Node.js 24 and FFmpeg, running under a non-root user with an active healthcheck.
+This dedicated Alpine Linux-based image (~120 MB) comes pre-configured with Node.js 26 and FFmpeg, running under a non-root user with an active healthcheck.
 
 #### Quickstart with `docker run`
 
