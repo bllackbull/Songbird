@@ -2439,7 +2439,7 @@ ensure_vapid_keys() {
     rm -f "$stdout_file"
     return 1
   }
-  generate_command="cd '$INSTALL_DIR/server' && ${path_export}node --input-type=module -e \"import pkg from 'web-push'; const { generateVAPIDKeys } = pkg; const k = generateVAPIDKeys(); console.log(k.publicKey); console.log(k.privateKey);\""
+  generate_command="cd '$INSTALL_DIR/server' && ${path_export}node --input-type=module -e \"import { generateVAPIDKeys } from 'web-push'; const k = generateVAPIDKeys(); console.log(k.publicKey); console.log(k.privateKey);\""
   if [[ -f "$LOG_FILE" ]]; then
     printf "[%s] Running: generate VAPID keys\n" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE" 2>/dev/null || true
   fi
