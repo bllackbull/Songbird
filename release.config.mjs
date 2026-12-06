@@ -24,9 +24,9 @@ const presetConfig = {
     { type: "style", section: "Improvements" },
     { type: "build", section: "Build" },
     { type: "docs", section: "Documentation" },
-    { type: "chore", hidden: true },
-    { type: "ci", hidden: true },
-    { type: "test", hidden: true },
+    { type: "chore", effect: "hidden" },
+    { type: "ci", effect: "hidden" },
+    { type: "test", effect: "hidden" },
   ],
 };
 
@@ -51,6 +51,18 @@ const transform = (commit, context) => {
     transformed.header = transformed.header.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
   }
 
+  const repoUrl = context.repoUrl || [context.host, context.owner, context.repository].filter(Boolean).join("/");
+  const commitUrl = repoUrl && context.commit && commit.hash
+    ? `${repoUrl}/${context.commit}/${commit.hash}`
+    : "";
+  const label = `${transformed.scope ? `**${transformed.scope}:** ` : ""}${transformed.subject || transformed.header || ""}`.trim();
+  transformed.subject = commitUrl
+    ? `[${label}](${commitUrl})${transformed.pr ? ` ${transformed.pr}` : ""}`
+    : label;
+  transformed.scope = "";
+  transformed.hash = undefined;
+  transformed.shortHash = undefined;
+
   return transformed;
 };
 
@@ -69,11 +81,6 @@ const commitGroupsSort = (a, b) => {
   const rankB = SECTION_ORDER[b.title] ?? Number.MAX_SAFE_INTEGER;
   return rankA - rankB || String(a.title).localeCompare(String(b.title));
 };
-
-// Each entry renders the subject as a link to the commit, followed by the PR link
-// if present. The trailing short-hash link from the default template is omitted.
-const commitPartial = `* [{{#if scope}}**{{scope}}:** {{/if}}{{#if subject}}{{subject}}{{else}}{{header}}{{/if}}]({{#if @root.repository}}{{#if @root.host}}{{@root.host}}/{{/if}}{{#if @root.owner}}{{@root.owner}}/{{/if}}{{@root.repository}}{{else}}{{@root.repoUrl}}{{/if}}/{{@root.commit}}/{{hash}}){{#if pr}} ({{pr}}){{/if}}{{#if references}}, closes{{#each references}} {{#if @root.linkReferences}}[{{#if this.owner}}{{this.owner}}/{{/if}}{{this.repository}}#{{this.issue}}]({{#if @root.repository}}{{#if @root.host}}{{@root.host}}/{{/if}}{{#if this.repository}}{{#if this.owner}}{{this.owner}}/{{/if}}{{this.repository}}{{else}}{{#if @root.owner}}{{@root.owner}}/{{/if}}{{@root.repository}}{{/if}}{{else}}{{@root.repoUrl}}{{/if}}/{{@root.issue}}/{{this.issue}}){{else}}{{#if this.owner}}{{this.owner}}/{{/if}}{{this.repository}}#{{this.issue}}{{/if}}{{/each}}{{/if}}
-`;
 
 export default {
   branches: ["main"],
@@ -111,7 +118,6 @@ export default {
         presetConfig,
         writerOpts: {
           commitGroupsSort,
-          commitPartial,
           transform,
         },
       },
