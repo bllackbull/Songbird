@@ -189,7 +189,7 @@ describe("secret chat handshake and message API", () => {
 
     const accepted = await acceptSecretChat(ctx);
     expect(accepted.status).toBe(200);
-    expect(accepted.body).toEqual({ ok: true });
+    expect(accepted.body).toEqual({ ok: true, initiatorPublicKey: INITIATOR_KEY });
     expect(ctx.acceptSecretChatCalls).toEqual([[CHAT_ID, RESPONDER_KEY]]);
     expect(ctx.events).toContainEqual({
       chatId: CHAT_ID,

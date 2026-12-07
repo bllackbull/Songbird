@@ -41,26 +41,22 @@ export async function acceptSecretChatHandshake(chatId, deps) {
     generateSecretChatKeyPair,
     acceptSecretChat,
     saveSecretChatKeys,
-    loadSecretChatKeys,
     deriveSecretChatKey,
     computeKeyPicture,
   } = deps;
 
-  // The stored record is this device's own handshake record. On the accepter's
-  // device it must already hold the initiator's public key in
-  // peerPublicKeyBase64 — sourced from chat details (see Task 6/7 wiring);
-  // the accept route deliberately rejects the initiator with 403.
-  const record = await loadSecretChatKeys(chatId);
-  const initiatorPublicKey = record?.peerPublicKeyBase64;
-  if (!initiatorPublicKey) {
-    throw new Error("No secret chat handshake found for this chat.");
-  }
-
+  // The accepter's device has no stored record; the initiator's public key
+  // comes from the accept response (server holds it from the handshake).
   const { publicKeyBase64: responderPublicKey, privateKey } =
     await generateSecretChatKeyPair();
   const res = await acceptSecretChat({ chatId, responderPublicKey });
   if (!res.ok) {
     await readError(res, FAILURE_TEXT);
+  }
+  const data = await res.json().catch(() => ({}));
+  const initiatorPublicKey = data?.initiatorPublicKey;
+  if (!initiatorPublicKey) {
+    throw new Error("Accept response did not include the initiator public key.");
   }
 
   const epoch = 0;

@@ -21,7 +21,7 @@ function makeDeps(overrides = {}) {
     })),
     acceptSecretChat: vi.fn(async () => ({
       ok: true,
-      json: async () => ({ ok: true }),
+      json: async () => ({ ok: true, initiatorPublicKey: INITIATOR_PUBLIC_KEY }),
     })),
     saveSecretChatKeys: vi.fn(async () => {}),
     loadSecretChatKeys: vi.fn(async () => null),
@@ -52,15 +52,7 @@ describe("secret chat handshake", () => {
   });
 
   test("acceptSecretChatHandshake calls the API with a non-empty responderPublicKey and saves a non-null keyPicture", async () => {
-    const deps = makeDeps({
-      loadSecretChatKeys: vi.fn(async () => ({
-        privateKey: { marker: "stored-private-key" },
-        peerPublicKeyBase64: INITIATOR_PUBLIC_KEY,
-        keyPicture: null,
-        epoch: 0,
-        epochKeys: {},
-      })),
-    });
+    const deps = makeDeps();
 
     const result = await acceptSecretChatHandshake(CHAT_ID, deps);
 
@@ -87,16 +79,22 @@ describe("secret chat handshake", () => {
     });
   });
 
-  test("neither stub receives a privateKey or derived AES key", async () => {
+  test("acceptSecretChatHandshake throws when the accept response lacks the initiator public key", async () => {
     const deps = makeDeps({
-      loadSecretChatKeys: vi.fn(async () => ({
-        privateKey: { marker: "stored-private-key" },
-        peerPublicKeyBase64: INITIATOR_PUBLIC_KEY,
-        keyPicture: null,
-        epoch: 0,
-        epochKeys: {},
+      acceptSecretChat: vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ ok: true }),
       })),
     });
+
+    await expect(acceptSecretChatHandshake(CHAT_ID, deps)).rejects.toThrow(
+      /initiator public key/i,
+    );
+    expect(deps.saveSecretChatKeys).not.toHaveBeenCalled();
+  });
+
+  test("neither stub receives a privateKey or derived AES key", async () => {
+    const deps = makeDeps();
 
     await startSecretChat("bob", deps);
     await acceptSecretChatHandshake(CHAT_ID, deps);

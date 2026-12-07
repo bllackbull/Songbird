@@ -135,7 +135,6 @@ import {
   acceptSecretChatHandshake as runSecretChatHandshake,
 } from "../utils/secretChatHandshake.js";
 import {
-  loadSecretChatKeys,
   saveSecretChatKeys,
 } from "../utils/secretChatKeys.js";
 import {
@@ -5680,7 +5679,6 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     acceptSecretChat: ({ chatId, responderPublicKey }) =>
       acceptSecretChat({ chatId, username: user.username, responderPublicKey }),
     saveSecretChatKeys,
-    loadSecretChatKeys,
   };
 
   async function handleStartSecretChat(targetUsername) {

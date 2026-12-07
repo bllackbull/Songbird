@@ -122,7 +122,10 @@ export function registerSecretChatRoutes(app, deps) {
         chatId,
         state: "active",
       });
-      return res.json({ ok: true });
+      // The accepter's device has no stored initiator key; the handshake
+      // response is its only source. It is a public key and the accepter is a
+      // verified chat member.
+      return res.json({ ok: true, initiatorPublicKey: handshake.initiatorPublicKey });
     },
   );
 }
