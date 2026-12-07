@@ -18,6 +18,7 @@ function makeContext() {
   const events = [];
   const pushes = [];
   const createdIdsByClientRequestId = new Map();
+  const messagesById = new Map();
   let resolvePush;
   const pushCalled = new Promise((resolve) => {
     resolvePush = resolve;
@@ -80,7 +81,10 @@ function makeContext() {
     },
     findMessageIdByClientRequestId: (_chatId, _userId, crid) =>
       createdIdsByClientRequestId.get(crid) || null,
-    findMessageById: () => ({ id: MSG_ID, chat_id: CHAT_ID }),
+    findMessageById: (id) =>
+      messagesById.has(id)
+        ? messagesById.get(id)
+        : { id: MSG_ID, chat_id: CHAT_ID },
     listChatMembers: () => [{ id: BOB_ID, username: "bob" }],
     listMutedUserIdsForChat: () => [],
     sendPushNotificationToUsers: async (recipients, payload) => {
@@ -119,6 +123,7 @@ function makeContext() {
     events,
     pushes,
     pushCalled,
+    messagesById,
   };
 }
 
@@ -320,5 +325,26 @@ describe("secret chat handshake and message API", () => {
       });
     expect(from.status).toBe(400);
     expect(from.body.error).toMatch(/secret/i);
+
+    // Target direction: a normal-chat message forwarded into the secret chat.
+    const NORMAL_CHAT_ID = "e0e0e0e0-f1f1-4a3a-b1b2-282828282828";
+    ctx.chats.set(NORMAL_CHAT_ID, { id: NORMAL_CHAT_ID, type: "dm" });
+    const normalMsgId = "f0f0f0f0-a1a1-4b4b-c2c3-393939393939";
+    ctx.messagesById.set(normalMsgId, {
+      id: normalMsgId,
+      chat_id: NORMAL_CHAT_ID,
+    });
+
+    const to = await request(ctx.app)
+      .post("/api/messages/forward")
+      .set(ctx.auth)
+      .send({
+        username: "alice",
+        sourceMessageId: normalMsgId,
+        targetChatIds: [CHAT_ID],
+        body: "forwarded",
+      });
+    expect(to.status).toBe(400);
+    expect(to.body.error).toMatch(/secret/i);
   });
 });

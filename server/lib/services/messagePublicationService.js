@@ -110,7 +110,22 @@ export function createMessagePublicationService(dbApi) {
             clientRequestId,
             { skipStorageEncryption: true },
           ),
-        ).then((id) => ({ id, deduped: false }));
+        )
+          .then((id) => ({ id, deduped: false }))
+          .catch(async (error) => {
+            // Insert race: a concurrent send with the same clientRequestId won
+            // the unique index; fall back to the existing row like
+            // createOrReuseMessage does.
+            if (!clientRequestId) throw error;
+            const rawFallback = findMessageIdByClientRequestId(
+              chatId,
+              userId,
+              clientRequestId,
+            );
+            const fallbackId = await Promise.resolve(rawFallback);
+            if (fallbackId) return { id: fallbackId, deduped: true };
+            throw error;
+          });
 
       return Promise.resolve(dedupeCheck()).then((existingId) => {
         if (existingId) return { id: existingId, deduped: true };
