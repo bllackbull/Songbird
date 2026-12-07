@@ -7,6 +7,26 @@ import {
   computeKeyPicture,
 } from "../../src/crypto/secretChat.js";
 
+// Envelope payload layout (see src/crypto/secretChat.js):
+//   1-byte version ‖ 8-byte big-endian seq ‖ 12-byte IV ‖ ciphertext+tag
+const HEADER_BYTES = 21;
+
+function decodePayload(envelope) {
+  const [prefix, payload] = envelope.split(":");
+  expect(prefix).toBe("sb-sec-v1");
+  return Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+}
+
+function encodePayload(bytes) {
+  return `sb-sec-v1:${btoa(String.fromCharCode(...bytes))}`;
+}
+
+async function makeKey() {
+  const alice = await generateSecretChatKeyPair();
+  const bob = await generateSecretChatKeyPair();
+  return deriveSecretChatKey(alice.privateKey, bob.publicKeyBase64);
+}
+
 describe("secretChat crypto", () => {
   test("two key pairs derive the same AES key (encrypt with one, decrypt with the other)", async () => {
     const alice = await generateSecretChatKeyPair();
@@ -23,36 +43,44 @@ describe("secretChat crypto", () => {
   });
 
   test("decryptSecretMessage throws after one ciphertext byte is altered", async () => {
-    const alice = await generateSecretChatKeyPair();
-    const bob = await generateSecretChatKeyPair();
-    const key = await deriveSecretChatKey(alice.privateKey, bob.publicKeyBase64);
+    const key = await makeKey();
 
     const envelope = await encryptSecretMessage(key, "tamper me", 1);
-    const [prefix, payload] = envelope.split(":");
-    const raw = JSON.parse(atob(payload));
-    const bytes = Uint8Array.from(atob(raw.ct), (c) => c.charCodeAt(0));
-    bytes[0] ^= 0x01;
-    raw.ct = btoa(String.fromCharCode(...bytes));
+    const bytes = decodePayload(envelope);
+    bytes[HEADER_BYTES] ^= 0x01; // first ciphertext byte
 
-    await expect(decryptSecretMessage(key, `${prefix}:${btoa(JSON.stringify(raw))}`)).rejects.toThrow();
+    await expect(decryptSecretMessage(key, encodePayload(bytes))).rejects.toThrow();
+  });
+
+  test("decryptSecretMessage throws when the sequence number is altered", async () => {
+    const key = await makeKey();
+
+    const envelope = await encryptSecretMessage(key, "seq tamper", 1);
+    const bytes = decodePayload(envelope);
+    bytes[5] ^= 0x01; // inside the 8-byte big-endian seq field
+
+    await expect(decryptSecretMessage(key, encodePayload(bytes))).rejects.toThrow();
   });
 
   test("decryptSecretMessage throws on an unknown envelope version", async () => {
-    const alice = await generateSecretChatKeyPair();
-    const bob = await generateSecretChatKeyPair();
-    const key = await deriveSecretChatKey(alice.privateKey, bob.publicKeyBase64);
+    const key = await makeKey();
 
     const envelope = await encryptSecretMessage(key, "versioned", 5);
-    const payload = JSON.parse(atob(envelope.split(":")[1]));
-    payload.v = 99;
+    const bytes = decodePayload(envelope);
+    bytes[0] = 99;
 
-    await expect(decryptSecretMessage(key, `sb-sec-v1:${btoa(JSON.stringify(payload))}`)).rejects.toThrow();
+    await expect(decryptSecretMessage(key, encodePayload(bytes))).rejects.toThrow();
+  });
+
+  test("decryptSecretMessage throws on a malformed envelope", async () => {
+    const key = await makeKey();
+    await expect(decryptSecretMessage(key, "garbage")).rejects.toThrow();
+    await expect(decryptSecretMessage(key, "sb-sec-v1:!!!not base64!!!")).rejects.toThrow();
+    await expect(decryptSecretMessage(key, "sb-sec-v1:AAAA")).rejects.toThrow(); // too short
   });
 
   test("decryptSecretMessage returns the original sequenceNumber", async () => {
-    const alice = await generateSecretChatKeyPair();
-    const bob = await generateSecretChatKeyPair();
-    const key = await deriveSecretChatKey(alice.privateKey, bob.publicKeyBase64);
+    const key = await makeKey();
 
     const envelope = await encryptSecretMessage(key, "seq test", 42);
     const { plaintext, sequenceNumber } = await decryptSecretMessage(key, envelope);
