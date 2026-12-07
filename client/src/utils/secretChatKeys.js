@@ -22,6 +22,7 @@ export const deleteSecretChatKeys = async (chatId) => {
 };
 
 export const listSecretChatKeyIds = async () => {
-  const keys = await idbGetAllKeys(CACHE_STORES.secretChatKeys);
+  // idbGetAllKeys resolves null when IndexedDB is unavailable; the contract is string[].
+  const keys = (await idbGetAllKeys(CACHE_STORES.secretChatKeys)) ?? [];
   return keys.map(String);
 };
