@@ -1,0 +1,27 @@
+// Persistence for secret chat key records. CryptoKey objects (non-extractable
+// private keys, AES-GCM epoch keys) are stored directly via structured clone —
+// never serialized to JSON or sent to the server.
+import {
+  CACHE_STORES,
+  idbGetAllKeys,
+} from "./cacheDb.js";
+import {
+  deleteIdbCache,
+  readIdbCache,
+  writeIdbCache,
+} from "./chatCache.js";
+
+export const saveSecretChatKeys = (chatId, record) =>
+  writeIdbCache(CACHE_STORES.secretChatKeys, String(chatId), record);
+
+export const loadSecretChatKeys = (chatId) =>
+  readIdbCache(CACHE_STORES.secretChatKeys, String(chatId));
+
+export const deleteSecretChatKeys = async (chatId) => {
+  await deleteIdbCache(CACHE_STORES.secretChatKeys, String(chatId));
+};
+
+export const listSecretChatKeyIds = async () => {
+  const keys = await idbGetAllKeys(CACHE_STORES.secretChatKeys);
+  return keys.map(String);
+};

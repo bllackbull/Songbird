@@ -1,5 +1,5 @@
 const DB_NAME = "songbird-cache";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORES = {
   chatList: "chatList",
@@ -9,6 +9,7 @@ const STORES = {
   mediaThumbs: "mediaThumbs",
   mediaPosters: "mediaPosters",
   voiceWaveforms: "voiceWaveforms",
+  secretChatKeys: "secretChatKeys",
 };
 
 let dbPromise;
@@ -99,6 +100,16 @@ export const idbGetAllEntries = async (storeName) =>
   withStore(storeName, "readonly", (store) => {
     return new Promise((resolve) => {
       const req = store.getAll();
+      req.onsuccess = () =>
+        resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    });
+  });
+
+export const idbGetAllKeys = async (storeName) =>
+  withStore(storeName, "readonly", (store) => {
+    return new Promise((resolve) => {
+      const req = store.getAllKeys();
       req.onsuccess = () =>
         resolve(Array.isArray(req.result) ? req.result : []);
       req.onerror = () => resolve([]);
