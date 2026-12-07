@@ -10,6 +10,7 @@ import { normalizeSqlForPostgres } from "./lib/sqlNormalizer.js";
 import { migrations } from "./migrations/index.js";
 import { setUserColor } from "./settings/colors.js";
 import { generateUuid } from "./lib/uuidUtils.js";
+import { SECRET_CHAT_TYPE } from "./lib/chatTypes.js";
 import { storageEncryption } from "./lib/storageEncryption.js";
 import { ensureSystemSecrets, syncSecretsFromDatabase } from "./lib/secrets.js";
 
@@ -825,6 +826,10 @@ export function createChat(name, type = "dm", options = {}) {
       ? String(options.groupAvatarUrl || "").trim() || null
       : null;
   const verified = options.verified ? 1 : 0;
+  const secretState = options.secretState ? String(options.secretState) : null;
+  const secretInitiatorKey = options.secretInitiatorKey
+    ? String(options.secretInitiatorKey)
+    : null;
   const autoAddNewUsers =
     groupVisibility === "private"
       ? 0
@@ -846,6 +851,8 @@ export function createChat(name, type = "dm", options = {}) {
       group_avatar_url: groupAvatarUrl,
       verified,
       auto_add_new_users: autoAddNewUsers,
+      secret_state: secretState,
+      secret_initiator_key: secretInitiatorKey,
     }),
   );
 
@@ -862,6 +869,56 @@ export function addChatMember(chatId, userId, role = "member") {
       .onConflict(["chat_id", "user_id"])
       .ignore(),
   );
+}
+
+export async function createSecretChat({
+  creatorUserId,
+  targetUserId,
+  initiatorPublicKey,
+} = {}) {
+  const chatId = await createChat(null, SECRET_CHAT_TYPE, {
+    secretState: "pending",
+    secretInitiatorKey: initiatorPublicKey,
+    createdByUserId: creatorUserId,
+  });
+  await addChatMember(chatId, creatorUserId);
+  await addChatMember(chatId, targetUserId);
+  return chatId;
+}
+
+export async function acceptSecretChat(chatId, responderPublicKey) {
+  await run(
+    dbKnex("chats")
+      .where({ id: chatId, type: SECRET_CHAT_TYPE })
+      .update({
+        secret_state: "active",
+        secret_responder_key: responderPublicKey || null,
+      }),
+  );
+}
+
+function toSecretChatHandshake(row) {
+  if (!row) return null;
+  return {
+    state: row.secret_state,
+    initiatorPublicKey: row.secret_initiator_key,
+    responderPublicKey: row.secret_responder_key,
+  };
+}
+
+export function getSecretChatHandshake(chatId) {
+  if (!chatId) return isPostgresMode() ? Promise.resolve(null) : null;
+
+  const row = getRow(
+    dbKnex("chats")
+      .select("secret_state", "secret_initiator_key", "secret_responder_key")
+      .where({ id: chatId, type: SECRET_CHAT_TYPE })
+      .first(),
+  );
+  if (row && typeof row.then === "function") {
+    return row.then(toSecretChatHandshake);
+  }
+  return toSecretChatHandshake(row);
 }
 
 /**
@@ -2570,12 +2627,17 @@ export function createMessage(
   replyToMessageId = null,
   expiresAt = null,
   clientRequestId = null,
-  { allowPlaintextSystemMessage = false } = {},
+  {
+    allowPlaintextSystemMessage = false,
+    skipStorageEncryption = false,
+  } = {},
 ) {
   const id = generateUuid();
-  const storedBody = storageEncryption.encryptText(body, {
-    allowPlaintextSystemMessage,
-  });
+  const storedBody = skipStorageEncryption
+    ? body
+    : storageEncryption.encryptText(body, {
+        allowPlaintextSystemMessage,
+      });
   // Set created_at explicitly instead of relying on the DB column default:
   // SQLite evaluates DEFAULT (datetime('now')) correctly, but Postgres
   // tables provisioned from the SQLite schema can carry the literal string
