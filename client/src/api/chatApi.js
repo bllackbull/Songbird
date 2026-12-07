@@ -152,6 +152,20 @@ export const createDmChat = ({ from, to }) =>
     body: JSON.stringify({ from, to }),
   });
 
+export const createSecretChat = ({ to, initiatorPublicKey }) =>
+  apiFetch(`${API_BASE}/api/chats/secret`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ to, initiatorPublicKey }),
+  });
+
+export const acceptSecretChat = ({ chatId, username, responderPublicKey }) =>
+  apiFetch(`${API_BASE}/api/chats/secret/${encodeURIComponent(chatId)}/accept`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, responderPublicKey }),
+  });
+
 export const createGroupChat = (payload) =>
   apiFetch(`${API_BASE}/api/chats/group`, {
     method: "POST",

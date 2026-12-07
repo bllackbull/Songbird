@@ -127,7 +127,22 @@ import {
   uploadAvatar,
   uploadAvatarFile,
   prepareFilesForMessage,
+  createSecretChat,
+  acceptSecretChat,
 } from "../api/chatApi.js";
+import {
+  startSecretChat as startSecretChatHandshake,
+  acceptSecretChatHandshake as runSecretChatHandshake,
+} from "../utils/secretChatHandshake.js";
+import {
+  loadSecretChatKeys,
+  saveSecretChatKeys,
+} from "../utils/secretChatKeys.js";
+import {
+  generateSecretChatKeyPair,
+  deriveSecretChatKey,
+  computeKeyPicture,
+} from "../crypto/secretChat.js";
 import { useMessageMaxChars } from "../settings/appConfig.js";
 import {
   MOBILE_CLOSE_ANIMATION_MS,
@@ -5653,6 +5668,40 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await loadChats();
     } catch (err) {
       setNewChatError(err.message);
+    }
+  }
+
+  // Secret-chat handshake deps (real implementations); see secretChatHandshake.js.
+  const secretChatDeps = {
+    generateSecretChatKeyPair,
+    deriveSecretChatKey,
+    computeKeyPicture,
+    createSecretChat,
+    acceptSecretChat: ({ chatId, responderPublicKey }) =>
+      acceptSecretChat({ chatId, username: user.username, responderPublicKey }),
+    saveSecretChatKeys,
+    loadSecretChatKeys,
+  };
+
+  async function handleStartSecretChat(targetUsername) {
+    if (!user || !targetUsername) return;
+    try {
+      const { chatId } = await startSecretChatHandshake(targetUsername, secretChatDeps);
+      await loadChats({ silent: true });
+      setActiveChatId(chatId);
+      setMobileTab("chat");
+    } catch (err) {
+      setNewChatError(err.message);
+    }
+  }
+
+  async function handleAcceptSecretChat(chatId) {
+    if (!chatId) return;
+    try {
+      await runSecretChatHandshake(chatId, secretChatDeps);
+      await loadChats({ silent: true });
+    } catch (err) {
+      console.error("[secret chat] accept failed:", err);
     }
   }
 
