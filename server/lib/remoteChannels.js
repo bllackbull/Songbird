@@ -1,3 +1,4 @@
+import dns from "node:dns";
 import net from "node:net";
 import tls from "node:tls";
 import { TelegramClient } from "telegram";
@@ -29,27 +30,23 @@ function getSongbirdProxyDispatcher() {
   return cachedDispatcher;
 }
 
-function songbirdFetch(url, options = {}) {
-  // SSRF guard: reject requests to private/internal hosts regardless of call site.
-  //
-  // A static allowlist is intentionally not used — the Remote Channel feature
-  // federates with any public Songbird server, so the hostname is open-ended by
-  // design. Instead, we block the entire private/internal address space (loopback,
-  // RFC-1918, link-local, cloud metadata endpoints, etc.) via isPrivateHost().
-  // codeql[js/ssrf] - hostname validated against private-address blocklist;
+async function songbirdFetch(url, options = {}) {
+  // SSRF guard: validate the resolved address at every hop, not just the
+  // hostname text. fetch() follows redirects by default, so drive them manually.
+  // codeql[js/ssrf] - assertPublicUrl() validates resolved DNS and each redirect;
   //                   allowlist not applicable for open server federation.
-  try {
-    const parsed = new URL(String(url));
-    if (isPrivateHost(parsed.hostname)) {
-      return Promise.reject(
-        new Error(`Request blocked: '${parsed.hostname}' is a private or internal address.`),
-      );
-    }
-  } catch {
-    return Promise.reject(new Error("Request blocked: URL is invalid."));
-  }
   const dispatcher = getSongbirdProxyDispatcher();
-  return fetch(url, dispatcher ? { ...options, dispatcher } : options);
+  const baseOptions = dispatcher ? { ...options, dispatcher } : options;
+  let currentUrl = String(url);
+  for (let hop = 0; hop <= 5; hop += 1) {
+    await assertPublicUrl(currentUrl);
+    const res = await fetch(currentUrl, { ...baseOptions, redirect: "manual" });
+    if (res.status < 300 || res.status > 399) return res;
+    const location = res.headers?.get?.("location");
+    if (!location) return res;
+    currentUrl = new URL(location, currentUrl).href;
+  }
+  throw new Error("Request blocked: too many redirects.");
 }
 
 function normalizeTelegramSource(value) {
@@ -209,6 +206,52 @@ function isPrivateHost(hostname) {
   return false;
 }
 
+function embeddedPrivateIpv4(address) {
+  const value = String(address || "").toLowerCase();
+  const dotted = value.match(
+    /^(?:::ffff:|64:ff9b::)(\d{1,3}(?:\.\d{1,3}){3})$/,
+  );
+  if (dotted) return dotted[1];
+  const hex = value.match(
+    /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/,
+  );
+  if (!hex) return "";
+  const high = Number.parseInt(hex[1], 16);
+  const low = Number.parseInt(hex[2], 16);
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
+async function assertPublicUrl(rawUrl) {
+  let url;
+  try {
+    url = new URL(String(rawUrl));
+  } catch {
+    throw new Error("Request blocked: URL is invalid.");
+  }
+  const host = String(url.hostname).replace(/^\[/, "").replace(/\]$/, "");
+  const hostMapped = embeddedPrivateIpv4(host);
+  if (isPrivateHost(host) || (hostMapped && isPrivateHost(hostMapped))) {
+    throw new Error(`Request blocked: '${host}' is a private or internal address.`);
+  }
+
+  let addresses;
+  try {
+    addresses = await dns.promises.lookup(host, { all: true });
+  } catch {
+    throw new Error("Request blocked: hostname could not be resolved.");
+  }
+  for (const { address } of addresses) {
+    const candidate = String(address || "").toLowerCase();
+    const mapped = embeddedPrivateIpv4(candidate);
+    if (isPrivateHost(candidate) || (mapped && isPrivateHost(mapped))) {
+      throw new Error(
+        `Request blocked: '${host}' resolves to a private or internal address.`,
+      );
+    }
+  }
+  return url;
+}
+
 /**
  * Resolve a Songbird invite link against the target server to get the
  * real channel username. Verifies the server is public and the channel exists.
@@ -226,14 +269,11 @@ async function resolveSongbirdSource(sourceUrl, inviteTarget) {
     return { ok: false, error: "Songbird source channel username could not be determined from the invite link." };
   }
 
-  // SSRF protection: reject requests to private/internal hosts.
+  // SSRF protection: reject hosts that resolve to private/internal addresses.
   try {
-    const parsedSourceUrl = new URL(sourceUrl);
-    if (isPrivateHost(parsedSourceUrl.hostname)) {
-      return { ok: false, error: "Songbird source URL must point to a public server." };
-    }
-  } catch {
-    return { ok: false, error: "Songbird source URL is invalid." };
+    await assertPublicUrl(sourceUrl);
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
   }
 
   const metaUrl = `${sourceUrl}/api/channels/${encodeURIComponent(candidateUsername)}/meta`;
@@ -1358,6 +1398,7 @@ export function createRemoteChannelManager(deps = {}) {
           if (resolved.origin !== base.origin || isPrivateHost(resolved.hostname)) {
             throw new Error("Avatar URL origin does not match source server.");
           }
+          await assertPublicUrl(resolved.href);
           avatarFetchUrl = resolved.href;
         } catch {
           // If the URL is invalid or off-origin, skip the avatar download silently.
