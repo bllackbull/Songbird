@@ -70,6 +70,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: [
+            "test/unit/**/*.{test,spec}.{js,jsx}",
             "test/utils/**/*.{test,spec}.{js,jsx}",
             "test/hooks/**/*.{test,spec}.{js,jsx}",
           ],
