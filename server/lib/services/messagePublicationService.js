@@ -8,6 +8,7 @@
 
 export function createMessagePublicationService(dbApi) {
   const {
+    createMessage,
     createOrReuseMessage,
     createMessageFiles,
     editMessage,
@@ -73,23 +74,35 @@ export function createMessagePublicationService(dbApi) {
     clientRequestId = null,
     username = "",
     isUserConnectedFn = null,
+    skipStorageEncryption = false,
   }) {
     const rawChat = findChatById(chatId);
 
     const processPub = (chat) => {
       if (!chat) throw new Error("Chat not found");
 
-      const rawCreated = createOrReuseMessage(
-        chatId,
-        userId,
-        body,
-        replyToMessageId,
-        expiresAt,
-        clientRequestId,
-      );
+      const rawCreated = skipStorageEncryption
+        ? createMessage(
+            chatId,
+            userId,
+            body,
+            replyToMessageId,
+            expiresAt,
+            clientRequestId,
+            { skipStorageEncryption: true },
+          )
+        : createOrReuseMessage(
+            chatId,
+            userId,
+            body,
+            replyToMessageId,
+            expiresAt,
+            clientRequestId,
+          );
 
       const processCreated = (created) => {
-        const messageId = created?.id || null;
+        const resolved = typeof created === "string" ? { id: created } : created;
+        const messageId = resolved?.id || null;
         if (!messageId) throw new Error("Unable to create message.");
 
         const deduped = Boolean(created?.deduped);

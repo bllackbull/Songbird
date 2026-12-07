@@ -1,0 +1,237 @@
+import { describe, test, expect } from "vitest";
+import request from "supertest";
+import { makeApp, makeUserStore } from "../helpers/makeApp.js";
+
+const ALICE_ID = "a0a0a0a0-b1b1-4c2c-8d3d-e4e4e4e4e4e4";
+const BOB_ID = "b0b0b0b0-c1c1-4d2d-9e3e-f5f5f5f5f5f5";
+const CHAT_ID = "c0c0c0c0-d1d1-4e2e-af3f-060606060606";
+const MSG_ID = "d0d0d0d0-e1e1-4f2f-b040-171717171717";
+const INITIATOR_KEY = Buffer.from("initiator key").toString("base64");
+const RESPONDER_KEY = Buffer.from("responder key").toString("base64");
+
+function makeContext() {
+  const chats = new Map();
+  const state = { value: null };
+  const createSecretChatCalls = [];
+  const acceptSecretChatCalls = [];
+  const createMessageCalls = [];
+  const events = [];
+  const pushes = [];
+  let resolvePush;
+  const pushCalled = new Promise((resolve) => {
+    resolvePush = resolve;
+  });
+
+  const userStore = makeUserStore([
+    {
+      id: ALICE_ID,
+      username: "alice",
+      password_hash: "unused",
+      nickname: "Alice",
+      avatar_url: null,
+      color: "#10b981",
+      status: "online",
+      role: "user",
+      banned: false,
+    },
+    {
+      id: BOB_ID,
+      username: "bob",
+      password_hash: "unused",
+      nickname: "Bob",
+      avatar_url: null,
+      color: "#3b82f6",
+      status: "online",
+      role: "user",
+      banned: false,
+    },
+  ]);
+
+  const deps = {
+    isMember: () => true,
+    findChatById: (id) => {
+      const chat = chats.get(id);
+      return chat ? { ...chat, secret_state: state.value } : null;
+    },
+    getSecretChatHandshake: (id) => {
+      if (!chats.has(id)) return null;
+      return {
+        state: state.value,
+        initiatorPublicKey: INITIATOR_KEY,
+        responderPublicKey: state.value === "active" ? RESPONDER_KEY : null,
+      };
+    },
+    createSecretChat: (args) => {
+      createSecretChatCalls.push(args);
+      chats.set(CHAT_ID, { id: CHAT_ID, type: "secret_dm" });
+      state.value = "pending";
+      return CHAT_ID;
+    },
+    acceptSecretChat: async (chatId, key) => {
+      acceptSecretChatCalls.push([chatId, key]);
+      state.value = "active";
+    },
+    createMessage: (...args) => {
+      createMessageCalls.push(args);
+      return MSG_ID;
+    },
+    findMessageById: () => ({ id: MSG_ID, chat_id: CHAT_ID }),
+    listChatMembers: () => [{ id: BOB_ID, username: "bob" }],
+    listMutedUserIdsForChat: () => [],
+    sendPushNotificationToUsers: async (recipients, payload) => {
+      pushes.push({ recipients, payload });
+      resolvePush();
+    },
+    emitChatEvent: (chatId, payload) => events.push({ chatId, payload }),
+    uploadFiles: {
+      array: () => (req, _res, next) => {
+        req.body = { ...(req.body || {}), chatId: CHAT_ID, username: "alice" };
+        req.files = [
+          {
+            filename: "a.txt",
+            originalname: "a.txt",
+            mimetype: "text/plain",
+            size: 3,
+          },
+        ];
+        next();
+      },
+    },
+  };
+
+  const { app, sessionStore } = makeApp({ userStore, deps });
+  sessionStore.createSession(ALICE_ID, "sid-alice");
+  const auth = { Cookie: "sid=sid-alice" };
+
+  return {
+    app,
+    auth,
+    chats,
+    state,
+    createSecretChatCalls,
+    acceptSecretChatCalls,
+    createMessageCalls,
+    events,
+    pushes,
+    pushCalled,
+  };
+}
+
+async function createSecretChat(ctx) {
+  return request(ctx.app)
+    .post("/api/chats/secret")
+    .set(ctx.auth)
+    .send({
+      from: "alice",
+      to: "bob",
+      initiatorPublicKey: INITIATOR_KEY,
+    });
+}
+
+async function acceptSecretChat(ctx) {
+  return request(ctx.app)
+    .post(`/api/chats/secret/${CHAT_ID}/accept`)
+    .set(ctx.auth)
+    .send({ responderPublicKey: RESPONDER_KEY });
+}
+
+async function sendMessage(ctx, extra = {}) {
+  return request(ctx.app)
+    .post("/api/messages")
+    .set(ctx.auth)
+    .send({ chatId: CHAT_ID, username: "alice", body: "hello", ...extra });
+}
+
+describe("secret chat handshake and message API", () => {
+  test("creates a pending secret_dm chat and emits its state", async () => {
+    const ctx = makeContext();
+    const res = await createSecretChat(ctx);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id: CHAT_ID, state: "pending" });
+    expect(ctx.chats.get(res.body.id)?.type).toBe("secret_dm");
+    expect(ctx.createSecretChatCalls).toEqual([
+      {
+        creatorUserId: ALICE_ID,
+        targetUserId: BOB_ID,
+        initiatorPublicKey: INITIATOR_KEY,
+      },
+    ]);
+    expect(ctx.events).toContainEqual({
+      chatId: CHAT_ID,
+      payload: { type: "secret_chat_state", chatId: CHAT_ID, state: "pending" },
+    });
+  });
+
+  test("rejects a message send before the chat is accepted", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+
+    const res = await sendMessage(ctx);
+
+    expect(res.status).toBe(403);
+    expect(ctx.createMessageCalls).toHaveLength(0);
+  });
+
+  test("accepts the chat and skips storage encryption for its messages", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+
+    const accepted = await acceptSecretChat(ctx);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body).toEqual({ ok: true });
+    expect(ctx.acceptSecretChatCalls).toEqual([[CHAT_ID, RESPONDER_KEY]]);
+    expect(ctx.events).toContainEqual({
+      chatId: CHAT_ID,
+      payload: { type: "secret_chat_state", chatId: CHAT_ID, state: "active" },
+    });
+
+    const res = await sendMessage(ctx);
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(MSG_ID);
+    expect(ctx.createMessageCalls).toHaveLength(1);
+    expect(ctx.createMessageCalls[0][6]).toEqual({ skipStorageEncryption: true });
+  });
+
+  test("rejects replies in a secret chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await sendMessage(ctx, { replyToMessageId: MSG_ID });
+
+    expect(res.status).toBe(400);
+    expect(ctx.createMessageCalls).toHaveLength(0);
+  });
+
+  test("rejects file uploads to a secret chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await request(ctx.app)
+      .post("/api/messages/upload")
+      .set(ctx.auth)
+      .field("chatId", CHAT_ID)
+      .field("username", "alice")
+      .attach("files", Buffer.from("abc"), "a.txt");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/secret/i);
+  });
+
+  test("sends a generic push body for secret chat messages", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await sendMessage(ctx);
+    expect(res.status).toBe(200);
+
+    await ctx.pushCalled;
+    expect(ctx.pushes).toHaveLength(1);
+    expect(ctx.pushes[0].payload.body).toBe("New message");
+    expect(ctx.pushes[0].payload.data).toEqual({ chatId: CHAT_ID });
+  });
+});

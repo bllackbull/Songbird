@@ -6,6 +6,7 @@ import { resolveWebhookCallbackUrl } from "../lib/webhookUrl.js";
 import { markEncryptedFileRecord } from "../lib/storageEncryption.js";
 import { resolveThumbUrl } from "../lib/thumbUrl.js";
 import { readEnvBool } from "../settings/env.js";
+import { isSecretChat } from "../lib/chatTypes.js";
 
 function registerMessageRoutes(app, deps) {
   const {
@@ -32,6 +33,7 @@ function registerMessageRoutes(app, deps) {
     findUserByUsername,
     getMessages,
     getFirstUnreadMessage,
+    getSecretChatHandshake,
     hideMessageForEveryone,
     hideMessageForUser,
     getMessageReadCounts,
@@ -112,6 +114,7 @@ function registerMessageRoutes(app, deps) {
         };
 
   const messagePubService = createMessagePublicationService({
+    createMessage,
     createOrReuseMessage,
     createMessageFiles,
     editMessage,
@@ -837,6 +840,12 @@ function registerMessageRoutes(app, deps) {
         if (!chat) {
           removeUploadedFiles(uploadedFiles);
           return res.status(404).json({ error: "Chat not found." });
+        }
+        if (isSecretChat(chat)) {
+          removeUploadedFiles(uploadedFiles);
+          return res
+            .status(400)
+            .json({ error: "Files are not supported in secret chats." });
         }
         if (chat.type === "channel") {
           const rawRole = getChatMemberRole(chatId, user.id);
@@ -1703,6 +1712,25 @@ function registerMessageRoutes(app, deps) {
       }
     }
 
+    const secretChat = isSecretChat(chat);
+    if (secretChat) {
+      const rawHandshake =
+        typeof getSecretChatHandshake === "function"
+          ? getSecretChatHandshake(chatId)
+          : null;
+      const handshake = await resolveMaybePromise(rawHandshake);
+      if (!handshake || handshake.state !== "active") {
+        return res
+          .status(403)
+          .json({ error: "Secret chat is not active." });
+      }
+      if (replyToMessageId) {
+        return res
+          .status(400)
+          .json({ error: "Replies are not supported in secret chats." });
+      }
+    }
+
     if (replyToMessageId) {
       const rawReplyTarget = findMessageById(replyToMessageId);
       const replyTarget = rawReplyTarget && typeof rawReplyTarget.then === "function" ? await rawReplyTarget : rawReplyTarget;
@@ -1725,6 +1753,7 @@ function registerMessageRoutes(app, deps) {
       clientRequestId,
       username: user.username,
       isUserConnectedFn: isUserConnected,
+      skipStorageEncryption: secretChat,
     });
     const result = rawResult && typeof rawResult.then === "function" ? await rawResult : rawResult;
 
@@ -1759,7 +1788,7 @@ function registerMessageRoutes(app, deps) {
               ? user.nickname || user.username
               : chat.name || (chat.type === "channel" ? "Channel" : "Group");
           const trimmedBody = String(body || "").trim();
-          const notifyBody = trimmedBody || "New message";
+          const notifyBody = secretChat ? "New message" : trimmedBody || "New message";
           await sendPushNotificationToUsers(result.pushRecipients, {
             title,
             body: notifyBody,
