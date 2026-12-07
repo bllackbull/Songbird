@@ -14,6 +14,7 @@ export function createMessagePublicationService(dbApi) {
     editMessage,
     findChatById,
     findMessageById,
+    findMessageIdByClientRequestId,
     listChatMembers,
     listMutedUserIdsForChat,
     markMessageRead,
@@ -78,11 +79,29 @@ export function createMessagePublicationService(dbApi) {
   }) {
     const rawChat = findChatById(chatId);
 
-    const processPub = (chat) => {
-      if (!chat) throw new Error("Chat not found");
+    // Secret-chat path: skip storage encryption but keep clientRequestId dedup
+    // so a retried send does not create a second row.
+    const publishSecretTextMessage = () => {
+      const dedupeCheck = () => {
+        if (
+          !clientRequestId ||
+          typeof findMessageIdByClientRequestId !== "function"
+        ) {
+          return null;
+        }
+        const rawId = findMessageIdByClientRequestId(
+          chatId,
+          userId,
+          clientRequestId,
+        );
+        return rawId && typeof rawId.then === "function"
+          ? rawId
+          : Promise.resolve(rawId);
+      };
 
-      const rawCreated = skipStorageEncryption
-        ? createMessage(
+      const create = () =>
+        Promise.resolve(
+          createMessage(
             chatId,
             userId,
             body,
@@ -90,7 +109,20 @@ export function createMessagePublicationService(dbApi) {
             expiresAt,
             clientRequestId,
             { skipStorageEncryption: true },
-          )
+          ),
+        ).then((id) => ({ id, deduped: false }));
+
+      return Promise.resolve(dedupeCheck()).then((existingId) => {
+        if (existingId) return { id: existingId, deduped: true };
+        return create();
+      });
+    };
+
+    const processPub = (chat) => {
+      if (!chat) throw new Error("Chat not found");
+
+      const rawCreated = skipStorageEncryption
+        ? publishSecretTextMessage()
         : createOrReuseMessage(
             chatId,
             userId,

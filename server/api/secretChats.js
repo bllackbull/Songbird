@@ -91,6 +91,12 @@ export function registerSecretChatRoutes(app, deps) {
       if (!isSecretChat(chat)) {
         return res.status(400).json({ error: "Not a secret chat." });
       }
+      // created_by_user_id is the initiator; only the other side may accept.
+      if (String(chat.created_by_user_id || "") === String(session.id)) {
+        return res
+          .status(403)
+          .json({ error: "The initiator cannot accept their own secret chat." });
+      }
 
       const member = await resolveMaybePromise(isMember(chatId, session.id));
       if (!member) {

@@ -17,6 +17,7 @@ function makeContext() {
   const createMessageCalls = [];
   const events = [];
   const pushes = [];
+  const createdIdsByClientRequestId = new Map();
   let resolvePush;
   const pushCalled = new Promise((resolve) => {
     resolvePush = resolve;
@@ -73,8 +74,12 @@ function makeContext() {
     },
     createMessage: (...args) => {
       createMessageCalls.push(args);
+      const crid = args[5];
+      if (crid) createdIdsByClientRequestId.set(crid, MSG_ID);
       return MSG_ID;
     },
+    findMessageIdByClientRequestId: (_chatId, _userId, crid) =>
+      createdIdsByClientRequestId.get(crid) || null,
     findMessageById: () => ({ id: MSG_ID, chat_id: CHAT_ID }),
     listChatMembers: () => [{ id: BOB_ID, username: "bob" }],
     listMutedUserIdsForChat: () => [],
@@ -231,7 +236,89 @@ describe("secret chat handshake and message API", () => {
 
     await ctx.pushCalled;
     expect(ctx.pushes).toHaveLength(1);
+    expect(ctx.pushes[0].payload.title).toBe("Alice");
     expect(ctx.pushes[0].payload.body).toBe("New message");
     expect(ctx.pushes[0].payload.data).toEqual({ chatId: CHAT_ID });
+  });
+
+  test("rejects acceptance by the chat initiator", async () => {
+    const ctx = makeContext();
+    ctx.chats.set(CHAT_ID, {
+      id: CHAT_ID,
+      type: "secret_dm",
+      created_by_user_id: ALICE_ID,
+    });
+    ctx.state.value = "pending";
+
+    const res = await acceptSecretChat(ctx);
+
+    expect(res.status).toBe(403);
+    expect(ctx.acceptSecretChatCalls).toHaveLength(0);
+    expect(ctx.events).not.toContainEqual(
+      expect.objectContaining({
+        payload: expect.objectContaining({ state: "active" }),
+      }),
+    );
+  });
+
+  test("deduplicates a retried secret send by clientRequestId", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const first = await sendMessage(ctx, { clientRequestId: "retry-1" });
+    const retry = await sendMessage(ctx, { clientRequestId: "retry-1" });
+
+    expect(first.status).toBe(200);
+    expect(first.body.deduped).toBe(false);
+    expect(retry.status).toBe(200);
+    expect(retry.body).toEqual({ id: MSG_ID, expiresAt: null, deduped: true });
+    expect(ctx.createMessageCalls).toHaveLength(1);
+  });
+
+  test("rejects editing a message in a secret chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await request(ctx.app)
+      .post("/api/messages/edit")
+      .set(ctx.auth)
+      .send({ chatId: CHAT_ID, username: "alice", messageId: MSG_ID, body: "edited" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/secret/i);
+  });
+
+  test("rejects deleting a message in a secret chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await request(ctx.app)
+      .post("/api/messages/delete")
+      .set(ctx.auth)
+      .send({ chatId: CHAT_ID, username: "alice", messageId: MSG_ID, scope: "self" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/secret/i);
+  });
+
+  test("rejects forwarding from and to a secret chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const from = await request(ctx.app)
+      .post("/api/messages/forward")
+      .set(ctx.auth)
+      .send({
+        username: "alice",
+        sourceMessageId: MSG_ID,
+        targetChatIds: [CHAT_ID],
+        body: "forwarded",
+      });
+    expect(from.status).toBe(400);
+    expect(from.body.error).toMatch(/secret/i);
   });
 });

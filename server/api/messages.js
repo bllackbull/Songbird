@@ -120,6 +120,7 @@ function registerMessageRoutes(app, deps) {
     editMessage,
     findChatById,
     findMessageById,
+    findMessageIdByClientRequestId,
     listChatMembers,
     listMutedUserIdsForChat,
     markMessageRead,
@@ -1784,7 +1785,7 @@ function registerMessageRoutes(app, deps) {
       void (async () => {
         try {
           const title =
-            chat.type === "dm"
+            chat.type === "dm" || chat.type === "secret_dm"
               ? user.nickname || user.username
               : chat.name || (chat.type === "channel" ? "Channel" : "Group");
           const trimmedBody = String(body || "").trim();
@@ -1853,6 +1854,11 @@ function registerMessageRoutes(app, deps) {
         .status(403)
         .json({ error: "Only channel owner can send messages." });
     }
+    if (isSecretChat(chat)) {
+      return res
+        .status(400)
+        .json({ error: "Messages in secret chats cannot be edited." });
+    }
     if (!isMessageAuthoredByUser(message, user.id)) {
       return res.status(403).json({ error: "Only the author can edit this message." });
     }
@@ -1898,6 +1904,14 @@ function registerMessageRoutes(app, deps) {
     const message = rawMessage && typeof rawMessage.then === "function" ? await rawMessage : rawMessage;
     if (!message || message.chat_id !== chatId) {
       return res.status(404).json({ error: "Message not found." });
+    }
+
+    const rawDeleteChat = findChatById(chatId);
+    const deleteChat = rawDeleteChat && typeof rawDeleteChat.then === "function" ? await rawDeleteChat : rawDeleteChat;
+    if (deleteChat && isSecretChat(deleteChat)) {
+      return res.status(400).json({
+        error: "Messages in secret chats cannot be deleted individually. Delete the chat instead.",
+      });
     }
 
     const deleteScope = String(scope || "").toLowerCase() === "everyone"
@@ -1980,6 +1994,11 @@ function registerMessageRoutes(app, deps) {
     if (!sourceChat) {
       return res.status(404).json({ error: "Source chat not found." });
     }
+    if (isSecretChat(sourceChat)) {
+      return res.status(400).json({
+        error: "Messages in secret chats cannot be forwarded.",
+      });
+    }
     const forwardOrigin = await deriveForwardOrigin(sourceMessage, sourceChat);
 
     const forwardBody = String(body || "");
@@ -2021,6 +2040,11 @@ function registerMessageRoutes(app, deps) {
         : rawTargetChat;
       if (!targetChat) {
         return res.status(404).json({ error: "One of the selected chats was not found." });
+      }
+      if (isSecretChat(targetChat)) {
+        return res
+          .status(400)
+          .json({ error: "Messages cannot be forwarded to a secret chat." });
       }
       if (String(targetChat.type || "").toLowerCase() === "channel") {
         const rawRole = getChatMemberRole(targetChatId, user.id);
