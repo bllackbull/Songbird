@@ -26,6 +26,7 @@ const enSidebar = [
       {text: '📡 Remote Channel Setup', link: '/Remote-Channel-Setup'},
       {text: '🔔 Push Notification Proxy', link: '/Push-Notification-Proxy'},
       {text: '📞 Voice & Video Calls', link: '/Voice-Video-Calls'},
+      {text: '🔐 Secret Chats', link: '/Secret-Chats'},
     ],
   },
   {
@@ -65,6 +66,7 @@ const faSidebar = [
       {text: '📡 راه اندازی Remote Channel', link: '/fa/Remote-Channel-Setup'},
       {text: '🔔 پراکسی Push Notification', link: '/fa/Push-Notification-Proxy'},
       {text: '📞 تماس صوتی و تصویری', link: '/fa/Voice-Video-Calls'},
+      {text: '🔐 چت‌های محرمانه', link: '/fa/Secret-Chats'},
     ],
   },
   {
