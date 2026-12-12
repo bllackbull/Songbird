@@ -10,6 +10,7 @@ import {
   Mic,
   Minus,
   Bookmark,
+  Lock,
   Megaphone,
   Phone,
   Users,
@@ -545,15 +546,16 @@ export default function ChatsListPanel({
       ) : !showSearchMode && sidebarChats.length ? (
         sidebarChats.map((conv, index) => {
           const members = conv.members || [];
-          const other =
-            conv.type === "dm"
-              ? members.find(
-                  (member) =>
-                    String(member?.username || "").toLowerCase() !==
-                    String(user?.username || "").toLowerCase(),
-                )
-              : null;
-          const isDeletedDm = conv.type === "dm" && !other;
+          const isSecretChat = isSecretChatType(conv.type);
+          const isDmType = conv.type === "dm" || isSecretChat;
+          const other = isDmType
+            ? members.find(
+                (member) =>
+                  String(member?.username || "").toLowerCase() !==
+                  String(user?.username || "").toLowerCase(),
+              )
+            : null;
+          const isDeletedDm = isDmType && !other;
           const showOnlineBadge =
             conv.type === "dm" &&
             !isDeletedDm &&
@@ -569,7 +571,7 @@ export default function ChatsListPanel({
                 String(member?.role || "").toLowerCase() === "owner",
             );
           const name =
-            conv.type === "dm"
+            isDmType
               ? other?.nickname ||
                 other?.username ||
                 (isDeletedDm ? "Deleted account" : "Direct message")
@@ -652,6 +654,12 @@ export default function ChatsListPanel({
                       />
                     ) : isGroup ? (
                       <Users size={16} className="shrink-0 text-emerald-500" />
+                    ) : isSecretChat ? (
+                      <Lock
+                        size={16}
+                        className="shrink-0 text-emerald-500"
+                        aria-label="Secret chat"
+                      />
                     ) : null}
                     <Tooltip label={name} asChild>
                       <span

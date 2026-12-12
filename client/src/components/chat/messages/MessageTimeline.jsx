@@ -24,6 +24,7 @@ export function MessageTimeline({
   handleScrollIntent,
   chatScrollStyle,
   timelineBottomSpacerPx,
+  isSecretChat = false,
 }) {
   const scrollContainerRef = useRef(null);
   const [bottomStretchPx, setBottomStretchPx] = useState(0);
@@ -390,7 +391,7 @@ export function MessageTimeline({
       style={chatScrollStyle}
     >
       <div className="rounded-full border border-emerald-200 bg-white/80 px-4 py-2 text-sm font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-200">
-        Say something to start
+        {isSecretChat ? "End to End Encrypted" : "Say something to start"}
       </div>
     </div>
   );

@@ -1,0 +1,282 @@
+/**
+ * Secret chat UI states: handshake footer, composer restrictions and key
+ * verification. Runs in the browser project because the key records hold real
+ * non-extractable CryptoKeys in IndexedDB.
+ */
+import "../../../src/index.css";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { render } from "vitest-browser-react";
+import { page } from "vitest/browser";
+import ChatPage from "../../../src/pages/ChatPage.jsx";
+import ChatProfileModal from "../../../src/components/modals/ChatProfileModal.jsx";
+import { OPEN_CHAT_ID_KEY } from "../../../src/utils/chatPageConstants.js";
+import { CACHE_STORES } from "../../../src/utils/cacheDb.js";
+import {
+  CHAT_CACHE_VERSION,
+  deleteIdbCache,
+  writeIdbCache,
+} from "../../../src/utils/chatCache.js";
+import {
+  deleteSecretChatKeys,
+  loadSecretChatKeys,
+  saveSecretChatKeys,
+} from "../../../src/utils/secretChatKeys.js";
+import {
+  deriveSecretChatKey,
+  encryptSecretMessage,
+  generateSecretChatKeyPair,
+} from "../../../src/crypto/secretChat.js";
+
+const ME = {
+  id: "11111111-1111-4111-8111-111111111111",
+  username: "alice",
+  nickname: "Alice",
+};
+const PEER = {
+  id: "22222222-2222-4222-8222-222222222222",
+  username: "bob",
+  nickname: "Bob",
+};
+const CHAT_ID = "0f0f0f0f-0f0f-4f0f-8f0f-000000000001";
+const KEY_PICTURE = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+const buildSecretChat = (overrides = {}) => ({
+  id: CHAT_ID,
+  type: "secret_dm",
+  name: "Bob",
+  created_by_user_id: ME.id,
+  members: [
+    { ...ME, role: "member" },
+    { ...PEER, role: "member" },
+  ],
+  last_message: "",
+  last_time: "2026-12-07T10:00:00.000Z",
+  last_message_files: [],
+  unread_count: 0,
+  muted: 0,
+  ...overrides,
+});
+
+const jsonRes = (data, ok = true, status = 200) => ({
+  ok,
+  status,
+  json: async () => data,
+});
+
+const stubApi = ({ serverMessages = [], initiatorPublicKey = null } = {}) => {
+  let acceptOutcome = null;
+  const fetchMock = vi.fn(async (_url, _options = {}) => {
+    const url = String(_url || "");
+    if (url.includes(`/api/chats/secret/${CHAT_ID}/accept`)) {
+      if (acceptOutcome) return acceptOutcome;
+      return jsonRes({ ok: true });
+    }
+    if (url.includes("/api/health")) return jsonRes({ ok: true });
+    if (url.includes("/api/settings")) return jsonRes({ settings: [] });
+    if (url.includes("/api/presence")) return jsonRes({});
+    if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+      return jsonRes({ chats: [buildSecretChat()] });
+    }
+    if (url.includes("/api/messages")) return jsonRes({ messages: serverMessages, hasMore: false });
+    return jsonRes({}, true, 200);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    fetchMock,
+    failAccept: () => {
+      acceptOutcome = jsonRes({ error: "Handshake failed" }, false, 500);
+    },
+    succeedAccept: () => {
+      acceptOutcome = jsonRes({ ok: true, initiatorPublicKey });
+    },
+  };
+};
+
+const makeKeys = async () => {
+  const { publicKeyBase64, privateKey } = await generateSecretChatKeyPair();
+  const epochKey = await deriveSecretChatKey(privateKey, publicKeyBase64, 0);
+  return { privateKey, peerPublicKeyBase64: publicKeyBase64, epochKey };
+};
+
+const seedRecord = async ({ privateKey, peerPublicKeyBase64, epochKey }, overrides = {}) => {
+  await saveSecretChatKeys(CHAT_ID, {
+    privateKey,
+    peerPublicKeyBase64,
+    keyPicture: KEY_PICTURE,
+    epoch: 0,
+    epochKeys: { 0: epochKey },
+    seq: 0,
+    epochMessageCount: 0,
+    epochStartedAt: Date.now(),
+    ...overrides,
+  });
+};
+
+const seedChatList = async () => {
+  await writeIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice", {
+    version: CHAT_CACHE_VERSION,
+    updatedAt: Date.now(),
+    chats: [buildSecretChat()],
+  });
+};
+
+const renderChatPage = () =>
+  render(
+    <ChatPage
+      user={ME}
+      setUser={vi.fn()}
+      isDark={false}
+      setIsDark={vi.fn()}
+      toggleTheme={vi.fn()}
+    />,
+  );
+
+const openSecretChat = async () => {
+  await seedChatList();
+  window.sessionStorage.setItem(OPEN_CHAT_ID_KEY, CHAT_ID);
+  renderChatPage();
+};
+
+const showChatList = async () => {
+  await seedChatList();
+  renderChatPage();
+};
+
+describe("secret chat UI states and restrictions", () => {
+  let keys;
+
+  beforeEach(async () => {
+    keys = await makeKeys();
+  });
+
+  afterEach(async () => {
+    window.sessionStorage.removeItem(OPEN_CHAT_ID_KEY);
+    await deleteSecretChatKeys(CHAT_ID);
+    await deleteIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice");
+    await deleteIdbCache(
+      CACHE_STORES.messages,
+      `songbird-chat-messages-cache:alice:${CHAT_ID}`,
+    );
+    vi.unstubAllGlobals();
+  });
+
+  test("a 1:1 profile offers a Secret chat action with a lock icon", async () => {
+    const onStartSecretChat = vi.fn();
+    await seedChatList();
+    render(
+      <ChatProfileModal
+        open
+        chat={{ id: "dm-1", type: "dm" }}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        onStartSecretChat={onStartSecretChat}
+      />,
+    );
+
+    const action = page.getByRole("button", { name: /secret chat/i });
+    await expect.element(action).toBeInTheDocument();
+    await action.click();
+    expect(onStartSecretChat).toHaveBeenCalledWith(PEER.username);
+  });
+
+  test("pending initiator sees the waiting footer and no composer", async () => {
+    stubApi();
+    await seedRecord(keys, {
+      peerPublicKeyBase64: null,
+      keyPicture: null,
+      epochKeys: {},
+    });
+    await openSecretChat();
+
+    await expect.element(page.getByText("Waiting for the other end…")).toBeInTheDocument();
+    expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
+    expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
+  });
+
+  test("pending recipient sees Accept, no composer, and a visible accept error", async () => {
+    const api = stubApi({ initiatorPublicKey: keys.peerPublicKeyBase64 });
+    await openSecretChat();
+
+    const accept = page.getByRole("button", { name: "Accept" });
+    await expect.element(accept).toBeInTheDocument();
+    expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
+
+    api.failAccept();
+    await accept.click();
+    await expect.element(page.getByText("Handshake failed")).toBeInTheDocument();
+
+    api.succeedAccept();
+    await accept.click();
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+  });
+
+  test("active secret chat shows the composer", async () => {
+    stubApi();
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+    expect(page.getByText("Waiting for the other end…").elements().length).toBe(0);
+    expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
+  });
+
+  test("empty secret timeline chip reads End to End Encrypted", async () => {
+    stubApi();
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await expect.element(page.getByText("End to End Encrypted")).toBeInTheDocument();
+    expect(page.getByText("Say something to start").elements().length).toBe(0);
+  });
+
+  test("message edit, delete-for-me, forward and reply controls are absent", async () => {
+    const envelope = await encryptSecretMessage(keys.epochKey, "restricted secret text", 0);
+    stubApi({
+      serverMessages: [
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          chat_id: CHAT_ID,
+          username: "bob",
+          user_id: PEER.id,
+          body: envelope,
+          created_at: "2026-12-07T10:01:00.000Z",
+        },
+      ],
+    });
+    await seedRecord(keys);
+    await openSecretChat();
+
+    const message = page.getByText("restricted secret text");
+    await expect.element(message).toBeInTheDocument();
+    await message.click({ button: "right" });
+    await expect.element(page.getByRole("menuitem", { name: "Copy text" })).toBeInTheDocument();
+    for (const label of ["Edit", "Delete", "Forward", "Reply"]) {
+      expect(page.getByRole("menuitem", { name: label }).elements().length).toBe(0);
+    }
+  });
+
+  test("delete confirmation says both sides and wipes the local keys", async () => {
+    stubApi();
+    await seedRecord(keys);
+    await showChatList();
+
+    await page.getByRole("button", { name: /Bob/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect.element(page.getByText(/destroyed for both sides/i)).toBeInTheDocument();
+    await page.getByRole("button", { name: "Delete" }).click();
+
+    await vi.waitFor(async () => {
+      expect(await loadSecretChatKeys(CHAT_ID)).toBeNull();
+    });
+  });
+
+  test("chat profile shows the stored key picture", async () => {
+    stubApi();
+    await seedRecord(keys, { keyPicture: KEY_PICTURE });
+    await openSecretChat();
+
+    await page.getByRole("button", { name: /Bob/ }).click();
+    await expect.element(page.getByText(KEY_PICTURE)).toBeInTheDocument();
+  });
+});

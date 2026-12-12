@@ -42,6 +42,7 @@ export function useAppContextMenu({
   onDeleteChats,
   isOffline: isOfflineProp = false,
   sseConnected = true,
+  isSecretChat = false,
 }) {
   const [contextMenu, setContextMenu] = useState(null);
 
@@ -111,7 +112,7 @@ export function useAppContextMenu({
         const linkTarget = findContextMenuLinkTarget(event?.target, targetEl);
         const files = getMessageFiles(message);
         items.push(
-          ...(canReplyToMessage
+          ...(canReplyToMessage && !isSecretChat
             ? [
                 {
                   id: "reply",
@@ -134,7 +135,7 @@ export function useAppContextMenu({
                 },
               ]
             : []),
-          ...(hasText && canEditMessage?.(message) && !isCallLog
+          ...(hasText && !isSecretChat && canEditMessage?.(message) && !isCallLog
             ? [
                 {
                   id: "edit",
@@ -155,7 +156,7 @@ export function useAppContextMenu({
                 },
               ]
             : []),
-          ...(isCallLog
+          ...(isCallLog || isSecretChat
             ? []
             : [
                 {
@@ -165,18 +166,22 @@ export function useAppContextMenu({
                   onSelect: () => onForwardMessage?.(message),
                 },
               ]),
-          {
-            id: "delete",
-            label: "Delete",
-            icon: Trash,
-            danger: true,
-            onSelect: () =>
-              onDeleteMessage?.(message, {
-                allowDeleteForEveryone: Boolean(
-                  canDeleteMessageForEveryone?.(message),
-                ),
-              }),
-          },
+          ...(isSecretChat
+            ? []
+            : [
+                {
+                  id: "delete",
+                  label: "Delete",
+                  icon: Trash,
+                  danger: true,
+                  onSelect: () =>
+                    onDeleteMessage?.(message, {
+                      allowDeleteForEveryone: Boolean(
+                        canDeleteMessageForEveryone?.(message),
+                      ),
+                    }),
+                },
+              ]),
         );
       }
 
@@ -287,6 +292,7 @@ export function useAppContextMenu({
       canEditMessage,
       isOfflineProp,
       sseConnected,
+      isSecretChat,
     ],
   );
 

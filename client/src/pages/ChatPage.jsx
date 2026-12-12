@@ -143,6 +143,8 @@ import {
   acceptSecretChatHandshake as runSecretChatHandshake,
 } from "../utils/secretChatHandshake.js";
 import {
+  deleteSecretChatKeys,
+  loadSecretChatKeys,
   saveSecretChatKeys,
 } from "../utils/secretChatKeys.js";
 import {
@@ -1970,6 +1972,50 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     activeChatTypeRef,
     activePeer,
   });
+
+  // Secret chats are pending until the recipient accepts. The local key record
+  // is the only device-bound signal available: the initiator stores one with a
+  // null peer key, while the recipient stores nothing until accepting.
+  const isActiveSecretChat = isSecretChatType(activeChat?.type);
+  const [activeSecretKeys, setActiveSecretKeys] = useState({
+    chatId: null,
+    loaded: false,
+    record: null,
+  });
+  const [secretKeysVersion, setSecretKeysVersion] = useState(0);
+  const [secretChatError, setSecretChatError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setActiveSecretKeys({ chatId: activeChatId, loaded: false, record: null });
+    setSecretChatError("");
+    if (!activeChatId || !isActiveSecretChat) return undefined;
+    loadSecretChatKeys(activeChatId)
+      .then((record) => {
+        if (!cancelled) {
+          setActiveSecretKeys({ chatId: activeChatId, loaded: true, record: record || null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveSecretKeys({ chatId: activeChatId, loaded: true, record: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChatId, isActiveSecretChat, secretKeysVersion]);
+  const secretKeysReady =
+    isActiveSecretChat &&
+    activeSecretKeys.chatId === activeChatId &&
+    activeSecretKeys.loaded;
+  const secretChatState = secretKeysReady
+    ? activeSecretKeys.record
+      ? activeSecretKeys.record.peerPublicKeyBase64
+        ? "active"
+        : "pending-initiator"
+      : "pending-recipient"
+    : null;
+
   const activeHeaderAvatarIcon = isActiveSavedChat ? (
     <Bookmark size={18} className="text-white" />
   ) : null;
@@ -2223,6 +2269,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     setEditMode(true);
   };
   const handleDeleteChats = () => requestDeleteChats(selectedChats);
+  const deleteTargetIds = pendingDeleteIds.length ? pendingDeleteIds : selectedChats;
+  const isSecretDelete =
+    deleteTargetIds.length > 0 &&
+    deleteTargetIds.every((id) =>
+      chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
+    );
   const handleOpenWhatsNew = () => openWhatsNew();
 
   const displayName = user.nickname || user.username;
@@ -3305,6 +3357,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             // ignore leave failures and still proceed with hide
           }
         }),
+      );
+      // A secret chat is destroyed for both sides; wipe this device's keys too.
+      const secretChatIds = idsToHide.filter((id) =>
+        chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
+      );
+      await Promise.all(
+        secretChatIds.map((id) => deleteSecretChatKeys(id).catch(() => {})),
       );
       await hideChats({ username: user.username, chatIds: idsToHide });
     } catch {
@@ -5791,6 +5850,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await loadChats({ silent: true });
       setActiveChatId(chatId);
       setMobileTab("chat");
+      setNewChatOpen(false);
+      setNewChatUsername("");
+      setSecretKeysVersion((version) => version + 1);
     } catch (err) {
       setNewChatError(err.message);
     }
@@ -5801,8 +5863,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     try {
       await runSecretChatHandshake(chatId, secretChatDeps);
       await loadChats({ silent: true });
+      setSecretKeysVersion((version) => version + 1);
     } catch (err) {
-      console.error("[secret chat] accept failed:", err);
+      setSecretChatError(err.message || "Unable to accept the secret chat.");
     }
   }
 
@@ -6751,6 +6814,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     currentUsername: user?.username,
     canCurrentUserEditGroup,
     canReplyToMessage: canSendInActiveChat,
+    isSecretChat: isActiveSecretChat,
     canEditMessage: canEditMessageFromContext,
     canDeleteMessageForEveryone,
     onReplyToMessage: handleStartReply,
@@ -7279,6 +7343,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         fileUploadEnabled={CHAT_PAGE_CONFIG.fileUploadEnabled}
         fileUploadInProgress={fileUploadInProgress || activeUploadProgress !== null}
         showComposer={canSendInActiveChat}
+        isSecretChat={isActiveSecretChat}
+        secretChatState={secretChatState}
+        onAcceptSecretChat={() => handleAcceptSecretChat(activeChatId)}
+        secretChatError={secretChatError}
         isChannelMuted={activeChatMuted}
         onToggleChannelMute={() => toggleMuteChat(activeChat?.id)}
         headerClickable={!isActiveSavedChat}
@@ -7396,6 +7464,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             newChatLoading={newChatLoading}
             canStartChat={canStartChat}
             startDirectMessage={startDirectMessage}
+            onStartSecretChat={handleStartSecretChat}
             onClose={closeNewChatModal}
           />
         </Suspense>
@@ -7409,6 +7478,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             selectedChats={selectedChats}
             setConfirmDeleteOpen={setConfirmDeleteOpen}
             confirmDeleteChats={confirmDeleteChats}
+            isSecretChat={isSecretDelete}
           />
         </Suspense>
       ) : null}
@@ -7629,6 +7699,8 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             onOpenUserContextMenu={openContextMenu}
             onEditGroup={mentionProfileChat && String(mentionProfileChat.id || "") !== String(activeChat?.id || "") ? undefined : openEditGroupFromProfile}
             onEditSelfProfile={openSelfProfileEditor}
+            onStartSecretChat={handleStartSecretChat}
+            keyPicture={isActiveSecretChat ? activeSecretKeys.record?.keyPicture : null}
           />
         </Suspense>
       ) : null}

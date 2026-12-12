@@ -11,6 +11,7 @@ import {
   Copy,
   Ghost,
   LoaderCircle,
+  Lock,
   Phone,
   Video,
 } from "../../icons/lucide.js";
@@ -130,6 +131,10 @@ export default function ChatWindowPanel({
   isInCall = false,
   isDmChat = false,
   showFloatingLabel = false,
+  isSecretChat = false,
+  secretChatState = null,
+  onAcceptSecretChat,
+  secretChatError = "",
 }) {
   const MEDIA_CACHE_VERSION = 1;
   const MEDIA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -161,6 +166,12 @@ export default function ChatWindowPanel({
       !showComposer &&
       typeof onToggleChannelMute === "function",
   );
+  const isPendingSecretChat =
+    isSecretChat &&
+    (secretChatState === "pending-initiator" ||
+      secretChatState === "pending-recipient");
+  const showSecretChatFooter = Boolean(activeChatId && isPendingSecretChat);
+  const canShowComposer = showComposer && !isPendingSecretChat;
   const canOpenHeaderProfile =
     headerClickable && typeof onOpenHeaderProfile === "function";
   const canOpenHeaderChatMenu = Boolean(
@@ -242,9 +253,10 @@ export default function ChatWindowPanel({
   const [videoPosterByUrl, setVideoPosterByUrl] = useState(() => ({}));
   const uploadBusy = !fileUploadEnabled || fileUploadInProgress;
   const timelineBottomSpacerPx = 4;
-  const jumpButtonBaseBottomPx = showComposer
+  const showFooter = showChannelMuteFooter || showSecretChatFooter;
+  const jumpButtonBaseBottomPx = canShowComposer
     ? Math.max(80, composerHeight + 8)
-    : showChannelMuteFooter
+    : showFooter
       ? 94
       : 24;
   const sectionRef = useRef(null);
@@ -919,7 +931,7 @@ export default function ChatWindowPanel({
       overscrollBehaviorY:
         !isDesktop && composerFocused ? "none" : "contain",
       paddingBottom: activeChatId
-        ? showComposer || showChannelMuteFooter
+        ? canShowComposer || showFooter
           ? "0.75rem"
           : "0.5rem"
         : undefined,
@@ -929,8 +941,8 @@ export default function ChatWindowPanel({
       chatScrollStaticStyle,
       composerFocused,
       isDesktop,
-      showComposer,
-      showChannelMuteFooter,
+      canShowComposer,
+      showFooter,
     ],
   );
 
@@ -1033,8 +1045,8 @@ export default function ChatWindowPanel({
       getMessageDayLabel={getMessageDayLabel}
       isDesktop={isDesktop}
       isMobileTouchDevice={isMobileTouchDevice}
-      onReply={onReplyToMessage}
-      canSwipeReply={canSwipeReply}
+      onReply={isSecretChat ? undefined : onReplyToMessage}
+      canSwipeReply={isSecretChat ? false : canSwipeReply}
       isGroupChat={isGroupChat}
       isChannelChat={isChannelChat}
       isSavedChat={isSavedChat}
@@ -1533,11 +1545,12 @@ export default function ChatWindowPanel({
             handleScrollIntent={handleScrollIntent}
             chatScrollStyle={chatScrollStyle}
             timelineBottomSpacerPx={timelineBottomSpacerPx}
+            isSecretChat={isSecretChat}
           />
         )}
       </div>
 
-      {showComposer ? (
+      {canShowComposer ? (
           <MessageComposer
             activeChatId={activeChatId}
             isDesktop={isDesktop}
@@ -1575,6 +1588,7 @@ export default function ChatWindowPanel({
             composerInputRef={composerInputRef}
             microphonePermissionStatus={microphonePermissionStatus}
             onRequestMicrophonePermission={onRequestMicrophonePermission}
+            isSecretChat={isSecretChat}
           />
       ) : null}
 
@@ -1587,9 +1601,9 @@ export default function ChatWindowPanel({
           }`}
           style={{
             bottom: isDesktop
-              ? `${showComposer ? composerHeight + 14 : showChannelMuteFooter ? 86 : 18}px`
+              ? `${canShowComposer ? composerHeight + 14 : showFooter ? 86 : 18}px`
               : `calc(${
-                  showComposer ? composerHeight + 12 : showChannelMuteFooter ? 84 : 18
+                  canShowComposer ? composerHeight + 12 : showFooter ? 84 : 18
                 }px + env(safe-area-inset-bottom))`,
           }}
           aria-hidden={!copyToastVisible}
@@ -1601,7 +1615,7 @@ export default function ChatWindowPanel({
         </div>
       ) : null}
 
-      {showChannelMuteFooter ? (
+      {showFooter ? (
         <div
           className="sticky bottom-0 z-30 flex min-h-[68px] shrink-0 items-center justify-center border-t border-slate-300/80 bg-white px-4 py-3 dark:border-emerald-500/20 dark:bg-slate-900 sm:px-6 md:static md:mt-auto"
           style={{
@@ -1610,13 +1624,42 @@ export default function ChatWindowPanel({
               : "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.5rem))",
           }}
         >
-          <button
-            type="button"
-            onClick={() => onToggleChannelMute?.()}
-            className="inline-flex h-11 items-center rounded-2xl border border-emerald-200 bg-white px-6 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-[0_0_14px_rgba(16,185,129,0.2)] dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
-          >
-            {isChannelMuted ? "Unmute" : "Mute"}
-          </button>
+          {showSecretChatFooter ? (
+            <div className="flex flex-col items-center gap-2">
+              {secretChatState === "pending-initiator" ? (
+                <p className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-200">
+                  <Lock size={16} />
+                  Waiting for the other end…
+                </p>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onAcceptSecretChat?.()}
+                    className="inline-flex h-11 items-center rounded-2xl border border-emerald-200 bg-white px-6 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-[0_0_14px_rgba(16,185,129,0.2)] dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
+                  >
+                    Accept
+                  </button>
+                  {secretChatError ? (
+                    <p
+                      role="alert"
+                      className="text-xs text-rose-600 dark:text-rose-300"
+                    >
+                      {secretChatError}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onToggleChannelMute?.()}
+              className="inline-flex h-11 items-center rounded-2xl border border-emerald-200 bg-white px-6 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-[0_0_14px_rgba(16,185,129,0.2)] dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
+            >
+              {isChannelMuted ? "Unmute" : "Mute"}
+            </button>
+          )}
         </div>
       ) : null}
 

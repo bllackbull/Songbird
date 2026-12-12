@@ -71,15 +71,15 @@ export function useActiveChatState({
       .sort();
   }, [isActiveGroupChat, isActiveChannelChat, activeMembers]);
   const activeGroupMemberUsernamesKey = activeGroupMemberUsernames.join("|");
-  const activeDmMember =
-    activeChat?.type === "dm"
-      ? activeMembers.find(
-          (member) =>
-            String(member?.username || "").toLowerCase() !==
-            String(user?.username || "").toLowerCase(),
-        )
-      : null;
-  const isDeletedDm = activeChat?.type === "dm" && !activeDmMember;
+  const isDmType = activeChat?.type === "dm" || activeChat?.type === "secret_dm";
+  const activeDmMember = isDmType
+    ? activeMembers.find(
+        (member) =>
+          String(member?.username || "").toLowerCase() !==
+          String(user?.username || "").toLowerCase(),
+      )
+    : null;
+  const isDeletedDm = isDmType && !activeDmMember;
   const deletedDmPeer = isDeletedDm
     ? {
         nickname: "Deleted account",

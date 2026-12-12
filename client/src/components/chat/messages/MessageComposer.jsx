@@ -86,6 +86,7 @@ export function MessageComposer({
   microphonePermissionStatus = "unknown",
   onRequestMicrophonePermission,
   currentUsername = "",
+  isSecretChat = false,
 }) {
   const composerRef = useRef(null);
   const fallbackInputRef = useRef(null);
@@ -200,7 +201,7 @@ export function MessageComposer({
   const hasPendingVoice = Boolean(pendingVoiceMessage);
   const isEditMode = Boolean(editTarget);
   const micMode =
-    !isEditMode && !hasText && !hasPendingUploads && !hasPendingVoice && !isRecording;
+    !isSecretChat && !isEditMode && !hasText && !hasPendingUploads && !hasPendingVoice && !isRecording;
   const micDisabled = uploadBusy || !fileUploadEnabled || isEditMode;
   const canSubmitMessage = isEditMode
     ? hasText
@@ -1002,96 +1003,98 @@ export function MessageComposer({
       <div className="flex flex-row items-center gap-3">
         {!isRecording ? (
           <>
-            <div className="relative" ref={uploadMenuRef}>
-              <button
-                type="button"
-                disabled={uploadBusy}
-                onPointerDown={(event) => {
-                  captureComposerFocus();
-                  if (!isDesktop) event.preventDefault();
-                }}
-                onClick={() => {
-                  if (uploadBusy) return;
-                  setShowUploadMenu((prev) => !prev);
-                  restoreComposerFocus();
-                }}
-                className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-transparent bg-transparent transition ${
-                  !uploadBusy
-                    ? "text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 hover:shadow-[0_0_16px_rgba(16,185,129,0.22)] dark:text-emerald-200 dark:hover:border-emerald-500/30 dark:hover:bg-emerald-500/10"
-                    : "cursor-not-allowed text-slate-400 dark:text-slate-500"
-                }`}
-                aria-label="Attach file"
-              >
-                <Paperclip size={18} className="icon-anim-sway" />
-              </button>
-              {showUploadMenu && !uploadBusy ? (
-                <div className="absolute bottom-12 left-0 z-40 w-44 overflow-hidden rounded-2xl border border-emerald-200 bg-white p-1 text-sm font-semibold text-slate-700 shadow-xl shadow-emerald-950/10 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-slate-100">
-                  <button
-                    type="button"
-                    onPointerDown={(event) => {
-                      captureComposerFocus();
-                      if (!isDesktop) event.preventDefault();
-                    }}
-                    onClick={() => {
-                      openFilePicker(mediaInputRef);
-                      setShowUploadMenu(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
-                  >
-                    <ImageIcon size={18} className="shrink-0 text-emerald-500 icon-anim-sway" />
-                    Photo or Video
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(event) => {
-                      captureComposerFocus();
-                      if (!isDesktop) event.preventDefault();
-                    }}
-                    onClick={() => {
-                      openFilePicker(documentInputRef);
-                      setShowUploadMenu(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
-                  >
-                    <File size={18} className="shrink-0 text-emerald-500 icon-anim-lift" />
-                    Document
-                  </button>
-                </div>
-              ) : null}
-              <input
-                ref={mediaInputRef}
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                className="sr-only"
-                disabled={uploadBusy}
-                onChange={(event) => {
-                  onUploadFilesSelected(
-                    event.target.files,
-                    "media",
-                    pendingUploadType === "media",
-                  );
-                  event.target.value = "";
-                  restoreComposerFocus();
-                }}
-              />
-              <input
-                ref={documentInputRef}
-                type="file"
-                multiple
-                className="sr-only"
-                disabled={uploadBusy}
-                onChange={(event) => {
-                  onUploadFilesSelected(
-                    event.target.files,
-                    "document",
-                    pendingUploadType === "document",
-                  );
-                  event.target.value = "";
-                  restoreComposerFocus();
-                }}
-              />
-            </div>
+            {!isSecretChat ? (
+              <div className="relative" ref={uploadMenuRef}>
+                <button
+                  type="button"
+                  disabled={uploadBusy}
+                  onPointerDown={(event) => {
+                    captureComposerFocus();
+                    if (!isDesktop) event.preventDefault();
+                  }}
+                  onClick={() => {
+                    if (uploadBusy) return;
+                    setShowUploadMenu((prev) => !prev);
+                    restoreComposerFocus();
+                  }}
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-transparent bg-transparent transition ${
+                    !uploadBusy
+                      ? "text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 hover:shadow-[0_0_16px_rgba(16,185,129,0.22)] dark:text-emerald-200 dark:hover:border-emerald-500/30 dark:hover:bg-emerald-500/10"
+                      : "cursor-not-allowed text-slate-400 dark:text-slate-500"
+                  }`}
+                  aria-label="Attach file"
+                >
+                  <Paperclip size={18} className="icon-anim-sway" />
+                </button>
+                {showUploadMenu && !uploadBusy ? (
+                  <div className="absolute bottom-12 left-0 z-40 w-44 overflow-hidden rounded-2xl border border-emerald-200 bg-white p-1 text-sm font-semibold text-slate-700 shadow-xl shadow-emerald-950/10 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-slate-100">
+                    <button
+                      type="button"
+                      onPointerDown={(event) => {
+                        captureComposerFocus();
+                        if (!isDesktop) event.preventDefault();
+                      }}
+                      onClick={() => {
+                        openFilePicker(mediaInputRef);
+                        setShowUploadMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
+                    >
+                      <ImageIcon size={18} className="shrink-0 text-emerald-500 icon-anim-sway" />
+                      Photo or Video
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(event) => {
+                        captureComposerFocus();
+                        if (!isDesktop) event.preventDefault();
+                      }}
+                      onClick={() => {
+                        openFilePicker(documentInputRef);
+                        setShowUploadMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
+                    >
+                      <File size={18} className="shrink-0 text-emerald-500 icon-anim-lift" />
+                      Document
+                    </button>
+                  </div>
+                ) : null}
+                <input
+                  ref={mediaInputRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  className="sr-only"
+                  disabled={uploadBusy}
+                  onChange={(event) => {
+                    onUploadFilesSelected(
+                      event.target.files,
+                      "media",
+                      pendingUploadType === "media",
+                    );
+                    event.target.value = "";
+                    restoreComposerFocus();
+                  }}
+                />
+                <input
+                  ref={documentInputRef}
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  disabled={uploadBusy}
+                  onChange={(event) => {
+                    onUploadFilesSelected(
+                      event.target.files,
+                      "document",
+                      pendingUploadType === "document",
+                    );
+                    event.target.value = "";
+                    restoreComposerFocus();
+                  }}
+                />
+              </div>
+            ) : null}
             <textarea
               ref={messageInputRef}
               name="message"

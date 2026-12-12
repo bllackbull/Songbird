@@ -8,6 +8,7 @@ import {
   Close,
   Copy,
   LoaderCircle,
+  Lock,
   LogIn,
   LogOut,
   Pencil,
@@ -62,6 +63,8 @@ export default function ChatProfileModal({
   onOpenUserContextMenu,
   onEditGroup,
   onEditSelfProfile,
+  onStartSecretChat,
+  keyPicture = null,
   showJoinAction = false,
   onJoinChat,
   showMembers = true,
@@ -278,6 +281,8 @@ export default function ChatProfileModal({
   const isGroup = chat?.type === "group";
   const isChannel = chat?.type === "channel";
   const isSaved = chat?.type === "saved";
+  const isSecretChat = chat?.type === "secret_dm";
+  const isReadOnly = Boolean(readOnly);
   const isSelfProfile =
     !isGroup &&
     !isChannel &&
@@ -310,6 +315,15 @@ export default function ChatProfileModal({
         : targetUser?.color || "#10b981";
   const initials = getAvatarInitials(profileName);
   const isDeletedTarget = Boolean(targetUser?.isDeleted || !targetUser?.username);
+  const showSecretChatAction =
+    !isReadOnly &&
+    !isGroup &&
+    !isChannel &&
+    !isSaved &&
+    !isSelfProfile &&
+    !isDeletedTarget &&
+    !isSecretChat &&
+    typeof onStartSecretChat === "function";
   const callSupported = isCallSupported();
   const isCallDisabled = isDeletedTarget || !callSupported || isInCall;
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
@@ -326,7 +340,6 @@ export default function ChatProfileModal({
   const ownerId = ownerMember?.id ? String(ownerMember.id).trim().toLowerCase() : null;
   const currentUserId = currentUser?.id ? String(currentUser.id).trim().toLowerCase() : null;
   const isOwner = Boolean(ownerId && currentUserId && ownerId === currentUserId);
-  const isReadOnly = Boolean(readOnly);
   const canSeeMembers =
     showMembers && !isReadOnly && (isGroup || (isChannel && isOwner));
   const memberQueryHasPersian = hasPersian(memberQuery || "");
@@ -484,9 +497,13 @@ export default function ChatProfileModal({
             className={`mt-4 ${
               isGroup || isChannel
                 ? "grid grid-cols-3 gap-2"
-                : onStartVoiceCall || onStartVideoCall
-                  ? "grid grid-cols-4 gap-2"
-                  : "mx-auto grid w-full max-w-[18rem] grid-cols-2 gap-2"
+                : showSecretChatAction
+                  ? onStartVoiceCall || onStartVideoCall
+                    ? "grid grid-cols-2 gap-2 sm:grid-cols-5"
+                    : "mx-auto grid w-full max-w-[24rem] grid-cols-2 gap-2 sm:max-w-none sm:grid-cols-3"
+                  : onStartVoiceCall || onStartVideoCall
+                    ? "grid grid-cols-4 gap-2"
+                    : "mx-auto grid w-full max-w-[18rem] grid-cols-2 gap-2"
             }`}
           >
             <button
@@ -587,6 +604,22 @@ export default function ChatProfileModal({
                 {muted ? "Unmute" : "Mute"}
               </p>
             </button>
+            {showSecretChatAction ? (
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  onStartSecretChat(targetUser.username);
+                }}
+                className="group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
+                aria-label="Secret chat"
+              >
+                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
+                  <Lock size={24} className="icon-anim-bob" />
+                </div>
+                <p className="mt-1 text-xs font-semibold">Secret chat</p>
+              </button>
+            ) : null}
             {isGroup || isChannel ? (
               <button
                 type="button"
@@ -599,6 +632,22 @@ export default function ChatProfileModal({
                 <p className="mt-1 text-xs font-semibold">Leave</p>
               </button>
             ) : null}
+          </div>
+        ) : null}
+
+        {isSecretChat && keyPicture ? (
+          <div className="mt-4 rounded-2xl border border-emerald-200 p-3 dark:border-emerald-500/30">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <Lock size={14} />
+              Key picture
+            </p>
+            <p
+              data-testid="secret-chat-key-picture"
+              className="mt-1 break-all font-mono text-xs tracking-wider text-emerald-700 dark:text-emerald-200"
+              dir="ltr"
+            >
+              {keyPicture}
+            </p>
           </div>
         ) : null}
 
