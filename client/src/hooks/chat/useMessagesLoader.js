@@ -4,6 +4,10 @@ import {
   isMessageFromOtherUser,
 } from "../../utils/messageOwnership.js";
 import { parseServerDate as defaultParseServerDate } from "../../utils/chatFormat.js";
+import {
+  decryptSecretChatMessage,
+  isSecretChatEnvelopeBody,
+} from "../../utils/secretChatMessages.js";
 
 const SILENT_FETCH_TRACK_MAX_CHATS = 40;
 const SILENT_FETCH_MIN_INTERVAL_MS = 320;
@@ -270,9 +274,24 @@ export function useMessagesLoader({
         chats.find((chat) => String(chat.id) === String(requestChatId))?.type ||
         activeChatTypeRef.current ||
         null;
+      // Secret rows are recognized by their envelope prefix, not by chat
+      // type: this load can run before the chat list arrives. Only rows
+      // starting with sb-sec-v1: go through decryption; others pass through.
+      const decryptSecretRows = (rows) =>
+        Promise.all(
+          rows.map(async (msg) =>
+            isSecretChatEnvelopeBody(msg?.body)
+              ? await decryptSecretChatMessage(
+                  { id: requestChatId, type: chatType },
+                  msg,
+                )
+              : msg,
+          ),
+        ).then((decrypted) => decrypted.filter(Boolean));
       const allowSystemEvents =
         String(chatType || "").toLowerCase() !== "channel";
-      const nextMessages = (data.messages || []).map((msg) => {
+      const decryptedServerRows = await decryptSecretRows(data.messages || []);
+      const nextMessages = decryptedServerRows.map((msg) => {
         const date = parseServerDate(msg.created_at);
         const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
         const readByMe =

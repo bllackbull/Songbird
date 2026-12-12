@@ -22,6 +22,10 @@ import { getAvatarInitials } from "../../../utils/avatarInitials.js";
 import { renderMarkdownInlinePlain } from "../../../utils/markdown.js";
 import { summarizeFiles } from "../../../utils/messagePreview.js";
 import {
+  isSecretChatType,
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+} from "../../../utils/secretChatMessages.js";
+import {
   getCallLogLabel,
   parseCallLogBody,
 } from "../../../utils/messageContent.js";
@@ -90,7 +94,15 @@ export default function ChatsListPanel({
       ? conv.last_message_files
       : [];
     const body = normalizePreviewText(conv.last_message).trim();
+    // Secret chats: neither the wire envelope nor local plaintext may leak
+    // into the sidebar — always show the placeholder.
     if (!files.length) {
+      if (isSecretChatType(conv.type)) {
+        return {
+          icon: null,
+          text: body ? SECRET_CHAT_PREVIEW_PLACEHOLDER : "",
+        };
+      }
       const callLog = parseCallLogBody(body);
       if (callLog) {
         const own = isMessageAuthoredByUser(

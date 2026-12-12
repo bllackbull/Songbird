@@ -5,6 +5,11 @@ import {
   isRemoteChannelMessage,
 } from "../../utils/messageOwnership.js";
 import { normalizeUuid } from "../../utils/uuidUtils.js";
+import {
+  isSecretChatEnvelopeBody,
+  isSecretChatType,
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+} from "../../utils/secretChatMessages.js";
 
 const patchChatAndMoveToFront = (chats, chatId, updateChat) => {
   const targetChatId = normalizeUuid(chatId) || null;
@@ -268,9 +273,17 @@ export function useChatEvents({
           canMarkReadInCurrentViewRef.current;
         if (payload.type === "chat_message" && payloadChatId) {
           const eventTime = new Date().toISOString();
-          const previewBody = String(
+          const rawPreview = String(
             payload?.summaryText || payload?.body || "",
           ).trim();
+          // Secret chats carry envelopes over the wire; never render one (or
+          // let it land in the chat-list cache) — show a placeholder instead.
+          const isSecretPreview =
+            isSecretChatEnvelopeBody(rawPreview) ||
+            (isSecretChatType(payload?.chatType) && Boolean(rawPreview));
+          const previewBody = isSecretPreview
+            ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+            : rawPreview;
           let foundChat = false;
           setChats((prev) => {
             const { nextChats, found } = patchChatAndMoveToFront(

@@ -67,6 +67,14 @@ import {
 } from "../utils/chatCache.js";
 import { getMessageFiles } from "../utils/messageContent.js";
 import {
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+  encryptSecretChatMessage,
+  hasSecretChatRecord,
+  isSecretChatEnvelopeBody,
+  isSecretChatType,
+  maybeRekeySecretChat,
+} from "../utils/secretChatMessages.js";
+import {
   isMessageAuthoredByUser,
   isMessageFromOtherUser,
   isRemoteChannelMessage,
@@ -1331,7 +1339,14 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     const targetChatId = String(chatId || "");
     if (!targetChatId) return;
     const previewTime = createdAt || new Date().toISOString();
-    const previewBody = normalizeMessageBody(body).trim();
+    // Secret chats: the wire body is an envelope; never surface it in the
+    // sidebar (plaintext from the optimistic path is fine to show locally).
+    const isSecret = isSecretChatType(
+      chats.find((chat) => String(chat.id) === String(chatId))?.type,
+    );
+    const previewBody = isSecret && isSecretChatEnvelopeBody(body)
+      ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+      : normalizeMessageBody(body).trim();
     const previewFiles = Array.isArray(files)
       ? files.map((file) => ({
           id: file?.id || file?._localId || null,
@@ -3810,6 +3825,11 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (!notificationsActive) return;
       const rawBody = normalizeMessageBody(meta?.body ?? payload?.body).trim();
       if (/^\[\[(?:system|call):/i.test(rawBody)) return;
+      // Secret chats: the wire body is an envelope — keep it out of
+      // notifications like every other surface.
+      const notificationBody = isSecretChatEnvelopeBody(rawBody)
+        ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+        : rawBody;
       const senderName = String(payload?.username || "").trim();
       const isOwnEvent =
         senderName.toLowerCase() === String(user?.username || "").toLowerCase() &&
@@ -3853,7 +3873,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       } else if (senderName) {
         title = senderName;
       }
-      const messageBody = normalizeMessageBody(meta?.body ?? payload?.body).trim();
+      const messageBody = notificationBody;
       const summaryText = String(payload?.summaryText || "").trim();
       const derivedSummary = chat ? summarizeFiles(chat.last_message_files) : "";
       const isGenericBody =
@@ -4552,7 +4572,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   useEffect(() => {
     if (!activeChatId) return;
-    const pending = messages.filter((msg) => msg._delivery === "sending");
+    const pending = messages.filter(
+      (msg) => msg._delivery === "sending" && !msg._skipPendingRetry,
+    );
     if (!pending.length) return;
     pending.forEach((msg) => {
       void sendPendingMessage(msg);
@@ -4668,6 +4690,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   useEffect(() => {
     if (!activeChatId) return;
+    // Secret chats: the rendered list holds plaintext bodies — never persist
+    // them. Skip both the memory cache and the IndexedDB write entirely.
+    if (isSecretChatType(activeChatTypeRef.current)) return;
     const cachePayload = {
       chatId: activeChatId,
       version: CHAT_CACHE_VERSION,
@@ -4938,7 +4963,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           })
           .map((chat) => ({
             ...chat,
-            last_message: normalizeMessageBody(chat.last_message),
+            // Secret chats: never persist the envelope or plaintext in the
+            // chat-list cache — store the placeholder instead.
+            last_message:
+              isSecretChatType(chat.type) && normalizeMessageBody(chat.last_message)
+                ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+                : normalizeMessageBody(chat.last_message),
           }));
       const normalizedPatched = normalizeFetchedChats(chats);
       setChats((prev) => normalizeFetchedChats(prev));
@@ -5402,7 +5432,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   async function handleSend(event) {
     event.preventDefault();
     if (!activeChatId) return;
-    stopTypingIndicator(activeChatId);
+    // Note: stopTypingIndicator runs after the send below. It must not fire
+    // its typing-signal POST before the message POST — tests (and chat
+    // ordering) expect the message to hit the wire first.
     const isEditingMessage = Boolean(editTarget?.id);
     const shouldSnapToBottom = !(isEditingMessage && userScrolledUpRef.current);
     if (shouldSnapToBottom) {
@@ -5436,6 +5468,33 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     }
 
     const isSavedChat = isActiveSavedChat;
+    const activeChatType = String(
+      chats.find((chat) => String(chat.id) === String(activeChatId))?.type ||
+        activeChatTypeRef.current ||
+        "",
+    ).toLowerCase();
+    const isSecretDm =
+      isSecretChatType(activeChatType) ||
+      (activeChatType === "" && Boolean(await hasSecretChatRecord(activeChatId)));
+    if (isSecretDm && (hasAnyPendingFiles || isEditingMessage)) {
+      // Secret chats reject files and edits server-side; never let a
+      // plaintext body leave the client through those paths.
+      return;
+    }
+    // Encrypt BEFORE the optimistic row is added: the pending-retry interval
+    // scans rows in _delivery "sending" and would otherwise race the awaited
+    // encryption and put the plaintext optimistic body on the wire. The
+    // plaintext optimistic row is added afterwards with the envelope already
+    // reserved for sendPendingMessage.
+    let secretEnvelope = null;
+    if (isSecretDm) {
+      secretEnvelope = await encryptSecretChatMessage(activeChatId, trimmedBody);
+      if (!secretEnvelope) {
+        // No key record (or encryption failed): drop silently rather than
+        // send plaintext to a secret chat.
+        return;
+      }
+    }
 
     const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const createdAt = new Date().toISOString();
@@ -5584,6 +5643,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         _chatId: activeChatId,
         _queuedAt: queuedAt,
         _delivery: "sending",
+        // Secret sends are driven by handleSend only (which owns the
+        // encrypted wire body); the pending-retry interval must not pick up
+        // this plaintext local row.
+        // shortcut: this also disables offline auto-retry for secret sends
+        // (the state row holds plaintext); upgrade if offline sends matter.
+        _skipPendingRetry: isSecretDm || undefined,
         _dayKey: pendingDayKey,
         _dayLabel: formatDayLabel(createdAt),
         _timeLabel: formatTime(createdAt),
@@ -5631,10 +5696,24 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       _delivery: "sending",
       _uploadType: effectiveUploadType,
       _files: pendingFiles,
-      body: trimmedBody,
-      replyTo: replyPayload,
+      body: isSecretDm ? secretEnvelope : trimmedBody,
+      // Secret chats reject replies server-side; never attach a reply target.
+      replyTo: isSecretDm ? null : replyPayload,
     };
     await sendPendingMessage(pendingMessage);
+    stopTypingIndicator(activeChatId);
+    if (isSecretDm) {
+      const rekey = await maybeRekeySecretChat(activeChatId);
+      if (rekey?.rekeyEnvelope) {
+        void sendMessage({
+          username: user.username,
+          body: rekey.rekeyEnvelope,
+          chatId: activeChatId,
+          replyToMessageId: null,
+          clientRequestId: `rekey-${tempId}`,
+        }).catch(() => null);
+      }
+    }
   }
 
   async function startDirectMessage() {
