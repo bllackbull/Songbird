@@ -121,6 +121,10 @@ export function registerSecretChatRoutes(app, deps) {
         type: "secret_chat_state",
         chatId,
         state: "active",
+        // The initiator's device needs the responder key to derive the shared
+        // key; public keys are safe for verified chat members.
+        responderPublicKey,
+        initiatorPublicKey: handshake.initiatorPublicKey,
       });
       // The accepter's device has no stored initiator key; the handshake
       // response is its only source. It is a public key and the accepter is a

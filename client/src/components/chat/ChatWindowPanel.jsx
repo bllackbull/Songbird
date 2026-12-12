@@ -169,9 +169,11 @@ export default function ChatWindowPanel({
   const isPendingSecretChat =
     isSecretChat &&
     (secretChatState === "pending-initiator" ||
-      secretChatState === "pending-recipient");
+      secretChatState === "pending-recipient" ||
+      secretChatState === "unavailable");
   const showSecretChatFooter = Boolean(activeChatId && isPendingSecretChat);
-  const canShowComposer = showComposer && !isPendingSecretChat;
+  const canShowComposer =
+    showComposer && (!isSecretChat || secretChatState === "active");
   const canOpenHeaderProfile =
     headerClickable && typeof onOpenHeaderProfile === "function";
   const canOpenHeaderChatMenu = Boolean(
@@ -1630,6 +1632,11 @@ export default function ChatWindowPanel({
                 <p className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-200">
                   <Lock size={16} />
                   Waiting for the other end…
+                </p>
+              ) : secretChatState === "unavailable" ? (
+                <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300">
+                  <Lock size={16} />
+                  Secret chat keys are not available on this device.
                 </p>
               ) : (
                 <>

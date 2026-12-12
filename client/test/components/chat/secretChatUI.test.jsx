@@ -63,7 +63,11 @@ const jsonRes = (data, ok = true, status = 200) => ({
   json: async () => data,
 });
 
-const stubApi = ({ serverMessages = [], initiatorPublicKey = null } = {}) => {
+const stubApi = ({
+  serverMessages = [],
+  initiatorPublicKey = null,
+  chatOverrides = {},
+} = {}) => {
   let acceptOutcome = null;
   const fetchMock = vi.fn(async (_url, _options = {}) => {
     const url = String(_url || "");
@@ -75,7 +79,7 @@ const stubApi = ({ serverMessages = [], initiatorPublicKey = null } = {}) => {
     if (url.includes("/api/settings")) return jsonRes({ settings: [] });
     if (url.includes("/api/presence")) return jsonRes({});
     if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
-      return jsonRes({ chats: [buildSecretChat()] });
+      return jsonRes({ chats: [buildSecretChat(chatOverrides)] });
     }
     if (url.includes("/api/messages")) return jsonRes({ messages: serverMessages, hasMore: false });
     return jsonRes({}, true, 200);
@@ -112,11 +116,11 @@ const seedRecord = async ({ privateKey, peerPublicKeyBase64, epochKey }, overrid
   });
 };
 
-const seedChatList = async () => {
+const seedChatList = async (chatOverrides = {}) => {
   await writeIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice", {
     version: CHAT_CACHE_VERSION,
     updatedAt: Date.now(),
-    chats: [buildSecretChat()],
+    chats: [buildSecretChat(chatOverrides)],
   });
 };
 
@@ -131,8 +135,8 @@ const renderChatPage = () =>
     />,
   );
 
-const openSecretChat = async () => {
-  await seedChatList();
+const openSecretChat = async (chatOverrides = {}) => {
+  await seedChatList(chatOverrides);
   window.sessionStorage.setItem(OPEN_CHAT_ID_KEY, CHAT_ID);
   renderChatPage();
 };
@@ -278,5 +282,87 @@ describe("secret chat UI states and restrictions", () => {
 
     await page.getByRole("button", { name: /Bob/ }).click();
     await expect.element(page.getByText(KEY_PICTURE)).toBeInTheDocument();
+  });
+
+  test("initiator activates when secret_chat_state active arrives over realtime", async () => {
+    const sockets = [];
+    class MockWebSocket {
+      static OPEN = 1;
+      constructor() {
+        this.readyState = 1;
+        sockets.push(this);
+        queueMicrotask(() => this.onopen?.());
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    const initiatorPair = await generateSecretChatKeyPair();
+    const responderPair = await generateSecretChatKeyPair();
+    stubApi({ chatOverrides: { secret_state: "pending" } });
+    await seedRecord(
+      {
+        privateKey: initiatorPair.privateKey,
+        peerPublicKeyBase64: null,
+        epochKey: null,
+      },
+      { keyPicture: null, epochKeys: {} },
+    );
+    await openSecretChat({ secret_state: "pending" });
+
+    await expect.element(page.getByText("Waiting for the other end…")).toBeInTheDocument();
+    await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    sockets[0].onmessage({
+      data: JSON.stringify({
+        type: "secret_chat_state",
+        chatId: CHAT_ID,
+        state: "active",
+        initiatorPublicKey: initiatorPair.publicKeyBase64,
+        responderPublicKey: responderPair.publicKeyBase64,
+      }),
+    });
+
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+    const updated = await loadSecretChatKeys(CHAT_ID);
+    expect(updated.peerPublicKeyBase64).toBe(responderPair.publicKeyBase64);
+    expect(updated.keyPicture).toMatch(/^[0-9a-f]{32}$/);
+    expect(updated.epochKeys["0"]).toBeTruthy();
+  });
+
+  test("initiator catches up offline from active chat list fields and missing-key devices show unavailable", async () => {
+    const initiatorPair = await generateSecretChatKeyPair();
+    const responderPair = await generateSecretChatKeyPair();
+    const activeOverrides = {
+      secret_state: "active",
+      secret_initiator_key: initiatorPair.publicKeyBase64,
+      secret_responder_key: responderPair.publicKeyBase64,
+    };
+    stubApi({ chatOverrides: activeOverrides });
+    await seedRecord(
+      {
+        privateKey: initiatorPair.privateKey,
+        peerPublicKeyBase64: null,
+        epochKey: null,
+      },
+      { keyPicture: null, epochKeys: {} },
+    );
+    await openSecretChat(activeOverrides);
+
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+    const updated = await loadSecretChatKeys(CHAT_ID);
+    expect(updated.peerPublicKeyBase64).toBe(responderPair.publicKeyBase64);
+    expect(updated.epochKeys["0"]).toBeTruthy();
+  });
+
+  test("active secret chat without local keys shows unavailable footer and no Accept button", async () => {
+    const activeOverrides = { secret_state: "active" };
+    stubApi({ chatOverrides: activeOverrides });
+    await openSecretChat(activeOverrides);
+
+    await expect
+      .element(page.getByText("Secret chat keys are not available on this device."))
+      .toBeInTheDocument();
+    expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
+    expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
   });
 });

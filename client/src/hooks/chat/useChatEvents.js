@@ -70,6 +70,7 @@ export function useChatEvents({
   onProfileUpdated,
   onTypingUpdate,
   onChatListChanged,
+  onSecretChatState,
   onSessionRevoked,
   onCallSignal,
   realtimeSenderRef,
@@ -81,6 +82,7 @@ export function useChatEvents({
   const onProfileUpdatedRef = useRef(onProfileUpdated);
   const onTypingUpdateRef = useRef(onTypingUpdate);
   const onChatListChangedRef = useRef(onChatListChanged);
+  const onSecretChatStateRef = useRef(onSecretChatState);
   const onSessionRevokedRef = useRef(onSessionRevoked);
   const onCallSignalRef = useRef(onCallSignal);
   const canMarkReadInCurrentViewRef = useRef(canMarkReadInCurrentView);
@@ -114,6 +116,10 @@ export function useChatEvents({
   useEffect(() => {
     onChatListChangedRef.current = onChatListChanged;
   }, [onChatListChanged]);
+
+  useEffect(() => {
+    onSecretChatStateRef.current = onSecretChatState;
+  }, [onSecretChatState]);
 
   useEffect(() => {
     onSessionRevokedRef.current = onSessionRevoked;
@@ -225,6 +231,7 @@ export function useChatEvents({
           payload.type !== "presence_update" &&
           payload.type !== "profile_updated" &&
           payload.type !== "chat_typing" &&
+          payload.type !== "secret_chat_state" &&
           payload.type !== "session_revoked" &&
           payload.type !== "remote_channel_queue"
         ) {
@@ -232,6 +239,11 @@ export function useChatEvents({
         }
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("songbird:realtime-event", { detail: payload }));
+        }
+        if (payload.type === "secret_chat_state") {
+          scheduleLoadChats();
+          onSecretChatStateRef.current?.(payload);
+          return;
         }
         if (payload.type === "session_revoked") {
           onSessionRevokedRef.current?.(payload);

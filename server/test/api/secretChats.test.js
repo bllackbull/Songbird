@@ -193,7 +193,13 @@ describe("secret chat handshake and message API", () => {
     expect(ctx.acceptSecretChatCalls).toEqual([[CHAT_ID, RESPONDER_KEY]]);
     expect(ctx.events).toContainEqual({
       chatId: CHAT_ID,
-      payload: { type: "secret_chat_state", chatId: CHAT_ID, state: "active" },
+      payload: {
+        type: "secret_chat_state",
+        chatId: CHAT_ID,
+        state: "active",
+        responderPublicKey: RESPONDER_KEY,
+        initiatorPublicKey: INITIATOR_KEY,
+      },
     });
 
     const res = await sendMessage(ctx);

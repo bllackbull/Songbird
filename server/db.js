@@ -2437,6 +2437,9 @@ export function listChatsForUser(userId) {
       "c.created_by_user_id",
       "c.created_at",
       "c.verified",
+      "c.secret_state",
+      "c.secret_initiator_key",
+      "c.secret_responder_key",
       dbKnex.raw("COALESCE(mu.muted, 0) AS muted"),
     )
     .join("chat_members as m", "m.chat_id", "c.id")
@@ -2521,6 +2524,9 @@ export function listChatsForUser(userId) {
       "mc.group_avatar_url",
       "mc.created_by_user_id",
       "mc.verified",
+      "mc.secret_state",
+      "mc.secret_initiator_key",
+      "mc.secret_responder_key",
       "mc.muted",
       dbKnex.raw("COALESCE(rcs.enabled, 0) AS remote_channel_enabled"),
       "last_vm.id as last_message_id",

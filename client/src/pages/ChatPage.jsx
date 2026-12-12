@@ -1984,6 +1984,36 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   });
   const [secretKeysVersion, setSecretKeysVersion] = useState(0);
   const [secretChatError, setSecretChatError] = useState("");
+  // The initiator accepted by the peer: derive the shared key from the
+  // responder key announced in the SSE state event and persist it locally.
+  const handleSecretChatActivated = useCallback(
+    async (payload) => {
+      const chatId = String(payload?.chatId || "");
+      const responderPublicKey = payload?.responderPublicKey;
+      const initiatorPublicKey = payload?.initiatorPublicKey;
+      if (!chatId || !responderPublicKey || !initiatorPublicKey) return;
+      const record = await loadSecretChatKeys(chatId);
+      // Idempotent: only a pending initiator record needs finalizing.
+      if (!record || record.peerPublicKeyBase64) return;
+      const epoch = Number(record.epoch || 0);
+      const epochKey = await deriveSecretChatKey(
+        record.privateKey,
+        responderPublicKey,
+        epoch,
+      );
+      await saveSecretChatKeys(chatId, {
+        ...record,
+        peerPublicKeyBase64: responderPublicKey,
+        keyPicture: await computeKeyPicture(initiatorPublicKey, responderPublicKey),
+        epochKeys: { ...(record.epochKeys || {}), [epoch]: epochKey },
+      });
+      setSecretKeysVersion((v) => v + 1);
+      if (String(activeChatIdRef.current || "") === chatId) {
+        scheduleMessageRefreshRef.current?.(chatId, { preserveHistory: true });
+      }
+    },
+    [],
+  );
   useEffect(() => {
     let cancelled = false;
     setActiveSecretKeys({ chatId: activeChatId, loaded: false, record: null });
@@ -2008,12 +2038,49 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     isActiveSecretChat &&
     activeSecretKeys.chatId === activeChatId &&
     activeSecretKeys.loaded;
+  // Offline catch-up: if the peer accepted while this initiator device was
+  // offline, finalize the shared key from the chat list's handshake fields.
+  useEffect(() => {
+    if (
+      !secretKeysReady ||
+      !activeChat?.id ||
+      activeChat.secret_state !== "active" ||
+      !activeChat.secret_responder_key ||
+      !activeChat.secret_initiator_key ||
+      !activeSecretKeys.record ||
+      activeSecretKeys.record.peerPublicKeyBase64
+    ) {
+      return;
+    }
+    void handleSecretChatActivated({
+      chatId: activeChat.id,
+      responderPublicKey: activeChat.secret_responder_key,
+      initiatorPublicKey: activeChat.secret_initiator_key,
+    }).catch(() => null);
+  }, [
+    secretKeysReady,
+    activeChat?.id,
+    activeChat?.secret_state,
+    activeChat?.secret_responder_key,
+    activeChat?.secret_initiator_key,
+    activeSecretKeys.record,
+    handleSecretChatActivated,
+  ]);
+  const serverSecretState = activeChat?.secret_state || null;
+  const isInitiatorUser = Boolean(
+    activeChat?.created_by_user_id &&
+      user?.id &&
+      String(activeChat.created_by_user_id) === String(user.id),
+  );
   const secretChatState = secretKeysReady
     ? activeSecretKeys.record
       ? activeSecretKeys.record.peerPublicKeyBase64
         ? "active"
         : "pending-initiator"
-      : "pending-recipient"
+      : serverSecretState === "active" ||
+          (serverSecretState === "pending" && isInitiatorUser)
+        ? "unavailable"
+        : "pending-recipient"
     : null;
 
   const activeHeaderAvatarIcon = isActiveSavedChat ? (
@@ -4018,6 +4085,11 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           delete next[deletedChatId];
           return next;
         });
+      }
+    },
+    onSecretChatState: (payload) => {
+      if (String(payload?.state || "") === "active") {
+        void handleSecretChatActivated(payload).catch(() => null);
       }
     },
     onSessionRevoked: () => {
