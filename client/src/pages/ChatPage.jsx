@@ -4310,16 +4310,17 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         }
         data = await uploadPendingMessageWithProgress(pendingMessage, targetChatId);
       } else {
+        const wireBody = pendingMessage._wireBody ?? pendingMessage.body;
         const res = isEditingExistingMessage
           ? await editMessage({
               username: user.username,
-              body: pendingMessage.body,
+              body: wireBody,
               chatId: targetChatId,
               messageId: pendingMessage._editMessageId,
             })
           : await sendMessage({
               username: user.username,
-              body: pendingMessage.body,
+              body: wireBody,
               chatId: targetChatId,
               replyToMessageId: pendingMessage.replyTo?.id || null,
               clientRequestId: String(clientId),
@@ -4631,7 +4632,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         typeof navigator === "undefined" || navigator.onLine !== false;
       if (!isOnline && !sseConnected) return;
       const pending = messages.filter(
-        (msg) => msg._delivery === "sending" && !msg._awaitingServerEcho,
+        (msg) =>
+          msg._delivery === "sending" &&
+          !msg._awaitingServerEcho &&
+          (msg._wireBody || !msg._skipPendingRetry),
       );
       if (!pending.length) return;
       pending.forEach((msg) => {
@@ -4657,7 +4661,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!activeChatId || !isAppActive) return;
     const interval = setInterval(() => {
       const pending = messages.filter(
-        (msg) => msg._delivery === "sending" && !msg._awaitingServerEcho,
+        (msg) =>
+          msg._delivery === "sending" &&
+          !msg._awaitingServerEcho &&
+          (msg._wireBody || !msg._skipPendingRetry),
       );
       if (!pending.length) return;
       pending.forEach((msg) => {
@@ -4692,7 +4699,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!activeChatId) return;
     // Secret chats: the rendered list holds plaintext bodies — never persist
     // them. Skip both the memory cache and the IndexedDB write entirely.
-    if (isSecretChatType(activeChatTypeRef.current)) return;
+    // Unknown type (chat list not loaded yet) also skips: fail closed, the
+    // cache repopulates on the next write trigger.
+    if (!activeChatTypeRef.current || isSecretChatType(activeChatTypeRef.current)) return;
     const cachePayload = {
       chatId: activeChatId,
       version: CHAT_CACHE_VERSION,
@@ -5451,16 +5460,21 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     const body = formData.get("message")?.toString() || "";
     if (body === "[object Object]") {
       setUploadError("Invalid message body.");
+      stopTypingIndicator(activeChatId);
       return;
     }
     const trimmedBody = body.trim();
     const hasPendingFiles = pendingUploadFiles.length > 0;
     const hasPendingVoice = Boolean(pendingVoiceMessage);
     const hasAnyPendingFiles = hasPendingFiles || hasPendingVoice;
-    if (!trimmedBody && !hasAnyPendingFiles) return;
+    if (!trimmedBody && !hasAnyPendingFiles) {
+      stopTypingIndicator(activeChatId);
+      return;
+    }
     const maxMessageChars = messageMaxChars;
     if (String(body).length > maxMessageChars) {
       setUploadError(`Message must be ${maxMessageChars} characters or less.`);
+      stopTypingIndicator(activeChatId);
       return;
     }
     if (uploadError) {
@@ -5479,6 +5493,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (isSecretDm && (hasAnyPendingFiles || isEditingMessage)) {
       // Secret chats reject files and edits server-side; never let a
       // plaintext body leave the client through those paths.
+      setUploadError(
+        isEditingMessage
+          ? "Messages in secret chats cannot be edited."
+          : "Files cannot be sent in secret chats.",
+      );
+      stopTypingIndicator(activeChatId);
       return;
     }
     // Encrypt BEFORE the optimistic row is added: the pending-retry interval
@@ -5490,8 +5510,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (isSecretDm) {
       secretEnvelope = await encryptSecretChatMessage(activeChatId, trimmedBody);
       if (!secretEnvelope) {
-        // No key record (or encryption failed): drop silently rather than
-        // send plaintext to a secret chat.
+        // No key record (or encryption failed): drop rather than send
+        // plaintext to a secret chat.
+        setUploadError("Cannot encrypt the message. Re-open the chat to restore the keys.");
+        stopTypingIndicator(activeChatId);
         return;
       }
     }
@@ -5643,11 +5665,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         _chatId: activeChatId,
         _queuedAt: queuedAt,
         _delivery: "sending",
-        // Secret sends are driven by handleSend only (which owns the
-        // encrypted wire body); the pending-retry interval must not pick up
-        // this plaintext local row.
-        // shortcut: this also disables offline auto-retry for secret sends
-        // (the state row holds plaintext); upgrade if offline sends matter.
+        // Secret rows carry the encrypted wire body in _wireBody so any retry
+        // effect can resend ciphertext, never the plaintext local body.
+        _wireBody: isSecretDm ? secretEnvelope : undefined,
         _skipPendingRetry: isSecretDm || undefined,
         _dayKey: pendingDayKey,
         _dayLabel: formatDayLabel(createdAt),
@@ -5696,6 +5716,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       _delivery: "sending",
       _uploadType: effectiveUploadType,
       _files: pendingFiles,
+      // Secret rows carry the encrypted wire body for retries; `body` stays
+      // plaintext for local rendering. Normal rows have no _wireBody and
+      // behave exactly as before.
+      _wireBody: isSecretDm ? secretEnvelope : undefined,
       body: isSecretDm ? secretEnvelope : trimmedBody,
       // Secret chats reject replies server-side; never attach a reply target.
       replyTo: isSecretDm ? null : replyPayload,

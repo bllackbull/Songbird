@@ -16,6 +16,10 @@ import {
 const ENVELOPE_PREFIX = "sb-sec-v1:";
 const EPOCH_MESSAGE_LIMIT = 100;
 const EPOCH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// How many epochs ahead a receiver speculatively derives when a row won't
+// open: covers peers that re-keyed repeatedly without an audible control row
+// (e.g. receive-only clients crossing several 7-day windows).
+const REKEY_HEAL_EPOCHS = 3;
 
 export const SECRET_CHAT_PREVIEW_PLACEHOLDER = "Encrypted message";
 
@@ -157,20 +161,27 @@ export async function decryptSecretChatMessage(chat, message) {
     if (!record) return null;
     let opened = await decryptWithRecord(record, envelope);
     if (!opened) {
-      // Peer re-keyed without a readable control row: derive the next epoch
-      // key and adopt it when it opens the row.
-      const nextEpoch = Number(record.epoch || 0) + 1;
-      try {
-        const key = await keyForEpoch(record, nextEpoch);
-        if (key) {
-          opened = {
+      // Peer re-keyed without a readable control row: try the next few epochs
+      // (a receive-only peer can silently re-key more than once, e.g. a
+      // 7-day lurker) and adopt the one that opens the row.
+      const currentEpoch = Number(record.epoch || 0);
+      for (
+        let nextEpoch = currentEpoch + 1;
+        !opened && nextEpoch <= currentEpoch + REKEY_HEAL_EPOCHS;
+        nextEpoch += 1
+      ) {
+        try {
+          const key = await keyForEpoch(record, nextEpoch);
+          if (!key) continue;
+          const candidate = {
             plaintext: (await decryptSecretMessage(key, envelope)).plaintext,
             epoch: nextEpoch,
           };
+          opened = candidate;
           record = (await adoptEpoch(chatId, record, nextEpoch)) || record;
+        } catch {
+          // wrong epoch — keep trying
         }
-      } catch {
-        opened = null;
       }
     }
     if (!opened) return null;
