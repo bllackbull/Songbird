@@ -42,6 +42,7 @@ import { USER_COLORS, setUserColor } from "./settings/colors.js";
 import { readDbConfig, parseEnv } from "./settings/env.js";
 import { createPostgresMaintenance } from "./lib/postgresMaintenance.js";
 import { dbKnex } from "./db/knex.js";
+import { SECRET_CHAT_TYPE } from "./lib/chatTypes.js";
 import {
   addAllEligibleChatMembers,
   addChatMember,
@@ -728,9 +729,11 @@ async function backfillStorageEncryption() {
   async function encryptMessageBatch(offset) {
     const rawBatch = adminGetAll(
       dbKnex("chat_messages")
-        .select("id", "body")
-        .whereNotNull("body")
-        .where("body", "!=", "")
+        .select("chat_messages.id", "chat_messages.body")
+        .join("chats as c", "c.id", "chat_messages.chat_id")
+        .whereNotNull("chat_messages.body")
+        .where("chat_messages.body", "!=", "")
+        .whereNot("c.type", SECRET_CHAT_TYPE)
         .limit(BATCH_SIZE)
         .offset(offset),
     );

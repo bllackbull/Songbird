@@ -69,12 +69,8 @@ const stubApi = ({
   chatOverrides = {},
 } = {}) => {
   let acceptOutcome = null;
-  const fetchMock = vi.fn(async (_url, _options = {}) => {
+  const defaultRoute = async (_url, _options = {}) => {
     const url = String(_url || "");
-    if (url.includes(`/api/chats/secret/${CHAT_ID}/accept`)) {
-      if (acceptOutcome) return acceptOutcome;
-      return jsonRes({ ok: true });
-    }
     if (url.includes("/api/health")) return jsonRes({ ok: true });
     if (url.includes("/api/settings")) return jsonRes({ settings: [] });
     if (url.includes("/api/presence")) return jsonRes({});
@@ -83,10 +79,19 @@ const stubApi = ({
     }
     if (url.includes("/api/messages")) return jsonRes({ messages: serverMessages, hasMore: false });
     return jsonRes({}, true, 200);
+  };
+  const fetchMock = vi.fn(async (_url, _options = {}) => {
+    const url = String(_url || "");
+    if (url.includes(`/api/chats/secret/${CHAT_ID}/accept`)) {
+      if (acceptOutcome) return acceptOutcome;
+      return jsonRes({ ok: true });
+    }
+    return defaultRoute(_url, _options);
   });
   vi.stubGlobal("fetch", fetchMock);
   return {
     fetchMock,
+    defaultRoute,
     failAccept: () => {
       acceptOutcome = jsonRes({ error: "Handshake failed" }, false, 500);
     },
@@ -364,5 +369,139 @@ describe("secret chat UI states and restrictions", () => {
       .toBeInTheDocument();
     expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
     expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
+  });
+  test("deleting a secret chat destroys it on the server before wiping local keys", async () => {
+    const calls = [];
+    const fetchMock = vi.fn(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes(`/api/chats/secret/${CHAT_ID}/destroy`)) {
+        calls.push("destroy");
+        return jsonRes({ ok: true });
+      }
+      if (url.includes("/api/chats/hide")) {
+        calls.push("hide");
+        return jsonRes({ ok: true });
+      }
+      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+        return jsonRes({ chats: [buildSecretChat()] });
+      }
+      if (url.includes("/api/health")) return jsonRes({ ok: true });
+      if (url.includes("/api/settings")) return jsonRes({ settings: [] });
+      if (url.includes("/api/presence")) return jsonRes({});
+      if (url.includes("/api/messages")) return jsonRes({ messages: [], hasMore: false });
+      return jsonRes({}, true, 200);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await seedRecord(keys);
+    await showChatList();
+
+    await page.getByRole("button", { name: /Bob/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete" }).click();
+
+    await vi.waitFor(async () => {
+      expect(await loadSecretChatKeys(CHAT_ID)).toBeNull();
+    });
+    // The server destroy call must happen; a local wipe alone is the bug.
+    expect(calls).toContain("destroy");
+  });
+
+  test("voice and video call buttons are hidden for a secret chat profile", async () => {
+    stubApi();
+    await seedRecord(keys, { keyPicture: KEY_PICTURE });
+    render(
+      <ChatProfileModal
+        open
+        chat={buildSecretChat()}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        keyPicture={KEY_PICTURE}
+      />,
+    );
+
+    await expect.element(page.getByText(KEY_PICTURE)).toBeInTheDocument();
+    expect(page.getByRole("button", { name: /voice/i }).elements().length).toBe(0);
+    expect(page.getByRole("button", { name: /video/i }).elements().length).toBe(0);
+  });
+
+  test("a failed secret chat start surfaces the error and keeps the modal open", async () => {
+    const fetchMock = vi.fn(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes("/api/chats/secret")) {
+        return jsonRes({ error: "User not found." }, false, 404);
+      }
+      if (url.includes("/api/users")) {
+        return jsonRes({ users: [PEER] });
+      }
+      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+        return jsonRes({ chats: [] });
+      }
+      if (url.includes("/api/health")) return jsonRes({ ok: true });
+      if (url.includes("/api/settings")) return jsonRes({ settings: [] });
+      if (url.includes("/api/presence")) return jsonRes({});
+      if (url.includes("/api/messages")) return jsonRes({ messages: [], hasMore: false });
+      return jsonRes({}, true, 200);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderChatPage();
+
+    // Open the New DM modal via the sidebar Create menu.
+    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "New DM" }).click();
+
+    const usernameInput = page.getByPlaceholder("username");
+    await expect.element(usernameInput).toBeInTheDocument();
+    await usernameInput.fill("bob");
+    // Wait for the debounced search to resolve, select the result so
+    // canStartChat becomes true, then start the secret chat.
+    await vi.waitFor(() => {
+      expect(page.getByText("Bob").elements().length).toBeGreaterThan(0);
+    });
+    // The result row is a button containing the username; the row also shows
+    // the peer username separately, so scope to the row button.
+    const resultRow = page.getByRole("button", { name: /bob/i }).first();
+    await resultRow.click();
+
+    const secretAction = page.getByRole("button", { name: /secret chat/i });
+    await expect.element(secretAction).toBeInTheDocument();
+    await secretAction.click();
+
+    // The modal stays open and the error is visible.
+    await expect.element(page.getByText(/user not found/i)).toBeInTheDocument();
+    await expect.element(page.getByText("New DM")).toBeInTheDocument();
+  });
+
+  test("pending recipient Accept disables itself while the handshake runs", async () => {
+    let releaseAccept;
+    const gate = new Promise((resolve) => {
+      releaseAccept = resolve;
+    });
+    const api = stubApi({ initiatorPublicKey: keys.peerPublicKeyBase64 });
+    // Replace the accept handler with a gated one.
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes(`/api/chats/secret/${CHAT_ID}/accept`)) {
+        await gate;
+        return jsonRes({ ok: true, initiatorPublicKey: keys.peerPublicKeyBase64 });
+      }
+      return api.defaultRoute(url);
+    });
+    await openSecretChat();
+
+    const accept = page.getByRole("button", { name: "Accept" });
+    await expect.element(accept).toBeInTheDocument();
+    // Not in flight yet: not busy, enabled.
+    expect(accept.elements()[0].getAttribute("aria-busy")).toBe("false");
+    expect(accept.elements()[0].disabled).toBe(false);
+
+    await accept.click();
+    await vi.waitFor(() => {
+      const btn = page.getByRole("button", { name: /accept/i }).elements()[0];
+      expect(btn?.getAttribute("aria-busy")).toBe("true");
+      expect(btn?.disabled).toBe(true);
+    });
+    releaseAccept();
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
   });
 });

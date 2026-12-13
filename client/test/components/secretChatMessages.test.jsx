@@ -27,6 +27,10 @@ import {
   encryptSecretMessage,
   generateSecretChatKeyPair,
 } from "../../src/crypto/secretChat.js";
+import {
+  decryptSecretChatMessage,
+  encryptSecretChatMessage,
+} from "../../src/utils/secretChatMessages.js";
 
 const ME = { id: 1, username: "alice", nickname: "Alice" };
 const PEER = { id: 2, username: "bob", nickname: "Bob" };
@@ -112,6 +116,17 @@ const seedRecord = async ({ privateKey, peerPublicKeyBase64, epochKey }, recordO
     ...recordOverrides,
   });
 };
+
+const secretRow = (envelope, id) => ({
+  id,
+  chat_id: CHAT_ID,
+  username: "bob",
+  user_id: PEER.id,
+  body: envelope,
+  created_at: "2026-12-07T10:01:00.000Z",
+});
+
+const secretChat = () => ({ id: CHAT_ID, type: "secret_dm" });
 
 const renderChatPage = (props = {}) =>
   render(
@@ -304,5 +319,87 @@ describe("secretChatMessages", () => {
     const sent = sendCalls.find((call) => call.chatId === CHAT_ID && !call.replyToMessageId);
     expect(String(sent?.body || "").startsWith("sb-sec-v1:")).toBe(true);
     expect(sent.chatId).toBe(CHAT_ID);
+  });
+
+  test("concurrent sends in one chat serialize seq updates instead of reusing a sequence number", async () => {
+    await seedRecord(keys);
+    const bodies = Array.from({ length: 5 }, (_, index) => `concurrent ${index}`);
+
+    const envelopes = await Promise.all(
+      bodies.map((body) => encryptSecretChatMessage(CHAT_ID, body)),
+    );
+
+    const seqs = await Promise.all(
+      envelopes.map(async (envelope) => {
+        const { plaintext, sequenceNumber } = await decryptSecretMessage(
+          keys.epochKey,
+          envelope,
+        );
+        return { plaintext, sequenceNumber };
+      }),
+    );
+    expect(seqs.map((row) => row.plaintext)).toEqual(bodies);
+    expect(seqs.map((row) => row.sequenceNumber)).toEqual([0, 1, 2, 3, 4]);
+    const record = await loadSecretChatKeys(CHAT_ID);
+    expect(record.seq).toBe(5);
+    expect(record.epochMessageCount).toBe(5);
+  });
+
+  test("stale and duplicate sequence numbers are ignored on decrypt", async () => {
+    await seedRecord(keys);
+    const first = await encryptSecretMessage(keys.epochKey, "seq five", 5);
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(first, "seq-5")),
+    ).resolves.toMatchObject({ body: "seq five" });
+
+    const duplicate = await decryptSecretChatMessage(
+      secretChat(),
+      secretRow(first, "seq-5-duplicate"),
+    );
+    expect(duplicate).toBeNull();
+
+    const stale = await encryptSecretMessage(keys.epochKey, "seq three", 3);
+    expect(
+      await decryptSecretChatMessage(secretChat(), secretRow(stale, "seq-3")),
+    ).toBeNull();
+
+    const newer = await encryptSecretMessage(keys.epochKey, "seq six", 6);
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(newer, "seq-6")),
+    ).resolves.toMatchObject({ body: "seq six" });
+  });
+
+  test("the same seq from a different sender is not treated as a duplicate", async () => {
+    await seedRecord(keys);
+    const peerEnvelope = await encryptSecretMessage(keys.epochKey, "from peer", 0);
+    const ownEnvelope = await encryptSecretMessage(keys.epochKey, "from me", 0);
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(peerEnvelope, "peer-msg")),
+    ).resolves.toMatchObject({ body: "from peer" });
+    await expect(
+      decryptSecretChatMessage(secretChat(), {
+        ...secretRow(ownEnvelope, "own-msg"),
+        user_id: ME.id,
+      }),
+    ).resolves.toMatchObject({ body: "from me" });
+  });
+
+  test("epoch heal still accepts a lower seq in a newly opened epoch", async () => {
+    const { privateKey, peerPublicKeyBase64 } = keys;
+    await seedRecord(keys);
+    const epoch0 = await encryptSecretMessage(keys.epochKey, "epoch0 high", 10);
+    await decryptSecretChatMessage(secretChat(), secretRow(epoch0, "epoch0-high"));
+
+    const epoch1Key = await deriveSecretChatKey(privateKey, peerPublicKeyBase64, 1);
+    const epoch1 = await encryptSecretMessage(epoch1Key, "epoch1 heal", 4);
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(epoch1, "epoch1-heal")),
+    ).resolves.toMatchObject({ body: "epoch1 heal" });
+
+    const record = await loadSecretChatKeys(CHAT_ID);
+    expect(record.epoch).toBe(1);
+    expect(record.epochKeys["1"]).toBeTruthy();
   });
 });

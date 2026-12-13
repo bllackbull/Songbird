@@ -145,6 +145,13 @@ export const deleteChats = (payload) =>
     body: JSON.stringify(payload),
   });
 
+// Secret chats are destroyed for both sides; keys stay device-local.
+export const destroySecretChat = (chatId) =>
+  apiFetch(`${API_BASE}/api/chats/secret/${encodeURIComponent(String(chatId))}/destroy`, {
+    method: "POST",
+    credentials: "include",
+  });
+
 export const createDmChat = ({ from, to }) =>
   apiFetch(`${API_BASE}/api/chats/dm`, {
     method: "POST",

@@ -23,7 +23,7 @@ function makeDeps(overrides = {}) {
       ok: true,
       json: async () => ({ ok: true, initiatorPublicKey: INITIATOR_PUBLIC_KEY }),
     })),
-    saveSecretChatKeys: vi.fn(async () => {}),
+    saveSecretChatKeys: vi.fn(async () => true),
     loadSecretChatKeys: vi.fn(async () => null),
     deriveSecretChatKey: vi.fn(async () => ({ marker: "aes-key" })),
     computeKeyPicture: vi.fn(async () => KEY_PICTURE),
@@ -91,6 +91,20 @@ describe("secret chat handshake", () => {
       /initiator public key/i,
     );
     expect(deps.saveSecretChatKeys).not.toHaveBeenCalled();
+  });
+
+  test("startSecretChat throws when key persistence fails instead of leaving a pending chat", async () => {
+    const deps = makeDeps({ saveSecretChatKeys: vi.fn(async () => false) });
+
+    await expect(startSecretChat("bob", deps)).rejects.toThrow(/save secret chat keys/i);
+  });
+
+  test("acceptSecretChatHandshake throws when key persistence fails", async () => {
+    const deps = makeDeps({ saveSecretChatKeys: vi.fn(async () => false) });
+
+    await expect(acceptSecretChatHandshake(CHAT_ID, deps)).rejects.toThrow(
+      /save secret chat keys/i,
+    );
   });
 
   test("neither stub receives a privateKey or derived AES key", async () => {

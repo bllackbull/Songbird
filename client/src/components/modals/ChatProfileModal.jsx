@@ -64,6 +64,7 @@ export default function ChatProfileModal({
   onEditGroup,
   onEditSelfProfile,
   onStartSecretChat,
+  onStartSecretChatError,
   keyPicture = null,
   showJoinAction = false,
   onJoinChat,
@@ -325,6 +326,8 @@ export default function ChatProfileModal({
     !isSecretChat &&
     typeof onStartSecretChat === "function";
   const callSupported = isCallSupported();
+  // Secret chats are text-only: no voice/video call buttons.
+  const showCallButtons = !isSecretChat;
   const isCallDisabled = isDeletedTarget || !callSupported || isInCall;
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
   const isVideoCallDisabled = isCallDisabled || callsDisabled || videoCallsDisabled;
@@ -516,7 +519,7 @@ export default function ChatProfileModal({
               </div>
               <p className="mt-1 text-xs font-semibold">Chat</p>
             </button>
-            {!isGroup && !isChannel && onStartVoiceCall ? (
+            {!isGroup && !isChannel && showCallButtons && onStartVoiceCall ? (
               <button
                 type="button"
                 disabled={isVoiceCallDisabled}
@@ -552,7 +555,7 @@ export default function ChatProfileModal({
                 <p className="mt-1 text-xs font-semibold">Call</p>
               </button>
             ) : null}
-            {!isGroup && !isChannel && onStartVideoCall ? (
+            {!isGroup && !isChannel && showCallButtons && onStartVideoCall ? (
               <button
                 type="button"
                 disabled={isVideoCallDisabled}
@@ -607,10 +610,7 @@ export default function ChatProfileModal({
             {showSecretChatAction ? (
               <button
                 type="button"
-                onClick={() => {
-                  handleClose();
-                  onStartSecretChat(targetUser.username);
-                }}
+                onClick={() => onStartSecretChat(targetUser.username)}
                 className="group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
                 aria-label="Secret chat"
               >
@@ -649,6 +649,15 @@ export default function ChatProfileModal({
               {keyPicture}
             </p>
           </div>
+        ) : null}
+
+        {onStartSecretChatError ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-900/40 dark:text-rose-200"
+          >
+            {onStartSecretChatError}
+          </p>
         ) : null}
 
         {!isReadOnly && (isGroup || isChannel) && canViewInvite ? (

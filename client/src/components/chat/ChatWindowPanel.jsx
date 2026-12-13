@@ -135,6 +135,7 @@ export default function ChatWindowPanel({
   secretChatState = null,
   onAcceptSecretChat,
   secretChatError = "",
+  acceptInFlight = false,
 }) {
   const MEDIA_CACHE_VERSION = 1;
   const MEDIA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -158,6 +159,8 @@ export default function ChatWindowPanel({
   const isDeletedPeer = Boolean(activeHeaderPeer?.isDeleted || !activeHeaderPeer?.username);
   const callSupported = isCallSupported();
   const isCallDisabled = isDeletedPeer || !callSupported || isInCall;
+  // Secret chats are text-only: no voice/video call entry points at all.
+  const callsHiddenForSecret = isSecretChat;
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
   const isVideoCallDisabled = isCallDisabled || callsDisabled || videoCallsDisabled;
   const showChannelMuteFooter = Boolean(
@@ -1180,7 +1183,7 @@ export default function ChatWindowPanel({
               >
                 <ArrowLeft size={18} />
               </button>
-              {isDmChat && (onStartVoiceCall || onStartVideoCall) ? (
+              {isDmChat && !callsHiddenForSecret && (onStartVoiceCall || onStartVideoCall) ? (
                 <div className="hidden md:flex items-center gap-2">
                   {onStartVoiceCall ? (
                     <Tooltip
@@ -1639,13 +1642,17 @@ export default function ChatWindowPanel({
                   Secret chat keys are not available on this device.
                 </p>
               ) : (
-                <>
+                <div className={`flex flex-col items-center gap-2`}>
+                  {/* aria-busy marks the in-flight handshake; the disabled
+                      button prevents a second Accept from double-running it. */}
                   <button
                     type="button"
                     onClick={() => onAcceptSecretChat?.()}
-                    className="inline-flex h-11 items-center rounded-2xl border border-emerald-200 bg-white px-6 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-[0_0_14px_rgba(16,185,129,0.2)] dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
+                    disabled={acceptInFlight}
+                    aria-busy={acceptInFlight}
+                    className="inline-flex h-11 items-center gap-2 rounded-2xl border border-emerald-200 bg-white px-6 text-sm font-semibold text-emerald-700 transition enabled:hover:border-emerald-300 enabled:hover:bg-emerald-50 enabled:hover:shadow-[0_0_14px_rgba(16,185,129,0.2)] disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:enabled:hover:bg-emerald-500/10"
                   >
-                    Accept
+                    {acceptInFlight ? "Accepting…" : "Accept"}
                   </button>
                   {secretChatError ? (
                     <p
@@ -1655,7 +1662,7 @@ export default function ChatWindowPanel({
                       {secretChatError}
                     </p>
                   ) : null}
-                </>
+                </div>
               )}
             </div>
           ) : (

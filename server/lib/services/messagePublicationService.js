@@ -82,9 +82,12 @@ export function createMessagePublicationService(dbApi) {
     // Secret-chat path: skip storage encryption but keep clientRequestId dedup
     // so a retried send does not create a second row.
     const publishSecretTextMessage = () => {
+      // Match the route / createOrReuseMessage normalization so retries dedupe
+      // on the same stored key even if a caller passes surrounding whitespace.
+      const secretClientRequestId = String(clientRequestId || "").trim() || null;
       const dedupeCheck = () => {
         if (
-          !clientRequestId ||
+          !secretClientRequestId ||
           typeof findMessageIdByClientRequestId !== "function"
         ) {
           return null;
@@ -92,7 +95,7 @@ export function createMessagePublicationService(dbApi) {
         const rawId = findMessageIdByClientRequestId(
           chatId,
           userId,
-          clientRequestId,
+          secretClientRequestId,
         );
         return rawId && typeof rawId.then === "function"
           ? rawId
@@ -107,7 +110,7 @@ export function createMessagePublicationService(dbApi) {
             body,
             replyToMessageId,
             expiresAt,
-            clientRequestId,
+            secretClientRequestId,
             { skipStorageEncryption: true },
           ),
         )
@@ -116,11 +119,11 @@ export function createMessagePublicationService(dbApi) {
             // Insert race: a concurrent send with the same clientRequestId won
             // the unique index; fall back to the existing row like
             // createOrReuseMessage does.
-            if (!clientRequestId) throw error;
+            if (!secretClientRequestId) throw error;
             const rawFallback = findMessageIdByClientRequestId(
               chatId,
               userId,
-              clientRequestId,
+              secretClientRequestId,
             );
             const fallbackId = await Promise.resolve(rawFallback);
             if (fallbackId) return { id: fallbackId, deduped: true };

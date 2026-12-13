@@ -20,7 +20,7 @@ Secret chats use a dedicated `secret_dm` chat type with client-side encryption b
 
 ## Starting & Using a Secret Chat
 
-1. **Initiate:** Open a user's 1-on-1 profile modal and click **Secret chat** (or choose **Secret chat** in the **New Chat** modal). Your browser generates an ephemeral keypair and sends only the public key to the server.
+1. **Initiate:** Open a user's 1-on-1 profile modal and click **Secret chat** (or choose **Secret chat** in the **New DM** modal). Your browser generates an ephemeral keypair and sends only the public key to the server.
 2. **Pending State:** Until the recipient accepts, the initiator sees **"Waiting for the other end…"** in the chat footer and cannot send messages.
 3. **Accept:** The recipient sees an **Accept** button in the chat footer (there is no Decline button; deleting the chat removes it). Accepting generates the recipient's keypair, derives the shared epoch-0 key, and activates the chat for both sides.
 4. **Active Chat:** Once active, the message composer appears and an empty timeline displays **"End to End Encrypted"**.
@@ -31,7 +31,7 @@ Secret chats use a dedicated `secret_dm` chat type with client-side encryption b
 
 - **Device-bound (no multi-device sync):** Secret chats belong strictly to the browser profile where they were created or accepted. Clearing browser site data permanently loses access to those chats on that device. Secondary devices show `"Secret chat keys are not available on this device."`
 - **Text only:** File, media, and voice uploads, message editing, delete-for-me, forwarding, and replies/quoting are disabled in the UI and rejected by the server.
-- **Notifications & Caches:** Push notifications always show the sender's name with a generic `"New message"` body. Sidebar previews display `"Encrypted message"`, and decrypted plaintext is never written to the client message cache.
+- **Notifications & Caches:** Desktop notifications use the sender's nickname/username as the title and always show a generic `"New message"` body, regardless of message-preview settings. Sidebar previews display `"Encrypted message"` and never reveal plaintext. Decrypted plaintext is never written to the client message cache, and internal control envelopes (such as re-key announcements) are never rendered as chat messages.
 - **Metadata & Scope:** The server still observes metadata (participants, timestamps, and message sizes). End-to-end encryption for voice/video calls and post-quantum key exchange are not part of protocol v1.
 
 ## Configuration

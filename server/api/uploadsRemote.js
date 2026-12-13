@@ -8,6 +8,7 @@ import { ensureBucketCorsForRequest } from "../lib/bucketCors.js";
 import { resolveWebhookCallbackUrl } from "../lib/webhookUrl.js";
 import { resolveThumbUrl, isAppEncryptedType } from "../lib/thumbUrl.js";
 import { readEnvBool } from "../settings/env.js";
+import { isSecretChat } from "../lib/chatTypes.js";
 
 export function registerRemoteUploadRoutes(app, deps) {
   const {
@@ -18,7 +19,9 @@ export function registerRemoteUploadRoutes(app, deps) {
     adminSave,
     getSession,
     createMessageFiles,
+    findMessageById,
     findMessageFileById,
+    findChatById,
     emitChatEvent,
     recordPendingPresignedUpload,
     isPendingUploadOwner,
@@ -110,6 +113,45 @@ export function registerRemoteUploadRoutes(app, deps) {
   app.post("/api/uploads/presign", presignRateLimiter, async (req, res) => {
     const session = await authenticateSession(req, res);
     if (!session) return;
+
+    // A presign tied to a message must not expose uploads for a chat the
+    // caller cannot access, nor attach files to secret (text-only) chats.
+    if (req.body?.messageId) {
+      const rawMessage = typeof findMessageById === "function"
+        ? findMessageById(req.body.messageId)
+        : null;
+      const message =
+        rawMessage && typeof rawMessage.then === "function"
+          ? await rawMessage
+          : rawMessage;
+      if (!message) {
+        return res.status(400).json({ error: "Message not found." });
+      }
+
+      const messageChatId = message.chat_id || message.chatId || null;
+      const rawMember =
+        typeof isMember === "function"
+          ? isMember(messageChatId, session.id ?? session.userId)
+          : false;
+      const member =
+        rawMember && typeof rawMember.then === "function"
+          ? await rawMember
+          : rawMember;
+      if (!member) {
+        return res.status(403).json({ error: "Not a member of this chat." });
+      }
+
+      const rawChat = typeof findChatById === "function"
+        ? findChatById(messageChatId)
+        : null;
+      const chat =
+        rawChat && typeof rawChat.then === "function" ? await rawChat : rawChat;
+      if (isSecretChat(chat)) {
+        return res
+          .status(400)
+          .json({ error: "Files are not supported in secret chats." });
+      }
+    }
 
     // Self-heal bucket CORS from the request's own origin (covers domains
     // attached after first boot — no redeploy needed). Best-effort: presign

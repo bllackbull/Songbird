@@ -1919,8 +1919,7 @@ function registerMessageRoutes(app, deps) {
       : "self";
 
     if (deleteScope === "everyone") {
-      const rawChat = findChatById(chatId);
-      const chat = rawChat && typeof rawChat.then === "function" ? await rawChat : rawChat;
+      const chat = deleteChat;
       if (!chat) {
         return res.status(404).json({ error: "Chat not found." });
       }

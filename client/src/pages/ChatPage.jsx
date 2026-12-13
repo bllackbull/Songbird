@@ -137,6 +137,7 @@ import {
   prepareFilesForMessage,
   createSecretChat,
   acceptSecretChat,
+  destroySecretChat,
 } from "../api/chatApi.js";
 import {
   startSecretChat as startSecretChatHandshake,
@@ -1342,10 +1343,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!targetChatId) return;
     const previewTime = createdAt || new Date().toISOString();
     // Secret chats: the wire body is an envelope; never surface it in the
-    // sidebar (plaintext from the optimistic path is fine to show locally).
-    const isSecret = isSecretChatType(
-      chats.find((chat) => String(chat.id) === String(chatId))?.type,
-    );
+    // sidebar. Fail closed on cold start (chats not loaded yet): a record
+    // that may be a secret envelope renders as the placeholder, never raw.
+    const chatType = chats.find((chat) => String(chat.id) === String(chatId))?.type;
+    const isSecret =
+      isSecretChatType(chatType) ||
+      (!chatType && isSecretChatEnvelopeBody(body));
     const previewBody = isSecret && isSecretChatEnvelopeBody(body)
       ? SECRET_CHAT_PREVIEW_PLACEHOLDER
       : normalizeMessageBody(body).trim();
@@ -1984,6 +1987,8 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   });
   const [secretKeysVersion, setSecretKeysVersion] = useState(0);
   const [secretChatError, setSecretChatError] = useState("");
+  const [acceptInFlight, setAcceptInFlight] = useState(false);
+  const [profileStartSecretError, setProfileStartSecretError] = useState("");
   // The initiator accepted by the peer: derive the shared key from the
   // responder key announced in the SSE state event and persist it locally.
   const handleSecretChatActivated = useCallback(
@@ -2339,7 +2344,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const deleteTargetIds = pendingDeleteIds.length ? pendingDeleteIds : selectedChats;
   const isSecretDelete =
     deleteTargetIds.length > 0 &&
-    deleteTargetIds.every((id) =>
+    deleteTargetIds.some((id) =>
       chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
     );
   const handleOpenWhatsNew = () => openWhatsNew();
@@ -3425,9 +3430,15 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           }
         }),
       );
-      // A secret chat is destroyed for both sides; wipe this device's keys too.
+      // A secret chat is destroyed for both sides: the server call must win
+      // before this device wipes its keys, or the peer's copy survives.
       const secretChatIds = idsToHide.filter((id) =>
         chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
+      );
+      await Promise.all(
+        secretChatIds.map((id) =>
+          destroySecretChat(id).catch(() => {}),
+        ),
       );
       await Promise.all(
         secretChatIds.map((id) => deleteSecretChatKeys(id).catch(() => {})),
@@ -3999,6 +4010,35 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       } else if (senderName) {
         title = senderName;
       }
+      // Secret chats: the body is always generic and the title is always the
+      // sender's nickname/username, never a chat name or preview.
+      if (chat?.type === "secret_dm") {
+        const secretSenderMember = (chat.members || []).find(
+          (member) =>
+            String(member?.username || "").toLowerCase() ===
+            String(senderName || "").toLowerCase(),
+        );
+        const secretTitle =
+          secretSenderMember?.nickname ||
+          secretSenderMember?.username ||
+          senderName;
+        try {
+          const secretNotification = new Notification(
+            secretTitle || "New message",
+            {
+              body: "New message",
+              tag: payloadChatId ? `chat-${payloadChatId}` : undefined,
+              renotify: true,
+            },
+          );
+          secretNotification.onclick = () => {
+            window.focus();
+          };
+        } catch {
+          // ignore notification errors
+        }
+        return;
+      }
       const messageBody = notificationBody;
       const summaryText = String(payload?.summaryText || "").trim();
       const derivedSummary = chat ? summarizeFiles(chat.last_message_files) : "";
@@ -4036,6 +4076,20 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         ? payload.messageIds
         : [];
       pruneDeletedMessagesFromCache(payloadChatId, messageIds);
+    },
+    onChatDeleted: (payload) => {
+      const payloadChatId = String(payload?.chatId || "");
+      if (!payloadChatId) return;
+      // Destroyed for both sides: drop this device's keys and any cached
+      // messages, and close the chat if it is open.
+      deleteSecretChatKeys(payloadChatId).catch(() => {});
+      void deleteIdbCache(
+        CACHE_STORES.messages,
+        buildMessagesCacheKey(user.username, payloadChatId),
+      ).catch(() => {});
+      if (String(activeChatIdRef.current || "") === payloadChatId) {
+        closeChat();
+      }
     },
     onChatRead: (payload) => {
       const payloadChatId = String(payload?.chatId || "");
@@ -4413,7 +4467,15 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!clientId || sendingClientIdsRef.current.has(clientId)) return;
 
     const maxMessageChars = messageMaxChars;
-    if (!hasFiles && String(pendingMessage.body || "").length > maxMessageChars) {
+    // Secret rows carry ciphertext in _wireBody and plaintext in body; the
+    // server limit applies to the plaintext the user typed, so validate that
+    // (body here is already the plaintext for secret rows).
+    const isSecretWireRow = Boolean(pendingMessage._wireBody);
+    if (
+      !hasFiles &&
+      !isSecretWireRow &&
+      String(pendingMessage.body || "").length > maxMessageChars
+    ) {
       setUploadError(`Message must be ${maxMessageChars} characters or less.`);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -5925,19 +5987,28 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       setNewChatOpen(false);
       setNewChatUsername("");
       setSecretKeysVersion((version) => version + 1);
+      setProfileStartSecretError("");
+      setProfileModalOpen(false);
     } catch (err) {
-      setNewChatError(err.message);
+      // Surface the failure wherever the user acted: the New DM modal or the
+      // 1:1 profile modal. Neither closes, so the user can retry.
+      const message = err.message || "Unable to start the secret chat.";
+      setNewChatError(message);
+      setProfileStartSecretError(message);
     }
   }
 
   async function handleAcceptSecretChat(chatId) {
-    if (!chatId) return;
+    if (!chatId || acceptInFlight) return;
+    setAcceptInFlight(true);
     try {
       await runSecretChatHandshake(chatId, secretChatDeps);
       await loadChats({ silent: true });
       setSecretKeysVersion((version) => version + 1);
     } catch (err) {
       setSecretChatError(err.message || "Unable to accept the secret chat.");
+    } finally {
+      setAcceptInFlight(false);
     }
   }
 
@@ -7419,6 +7490,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         secretChatState={secretChatState}
         onAcceptSecretChat={() => handleAcceptSecretChat(activeChatId)}
         secretChatError={secretChatError}
+        acceptInFlight={acceptInFlight}
         isChannelMuted={activeChatMuted}
         onToggleChannelMute={() => toggleMuteChat(activeChat?.id)}
         headerClickable={!isActiveSavedChat}
@@ -7772,6 +7844,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             onEditGroup={mentionProfileChat && String(mentionProfileChat.id || "") !== String(activeChat?.id || "") ? undefined : openEditGroupFromProfile}
             onEditSelfProfile={openSelfProfileEditor}
             onStartSecretChat={handleStartSecretChat}
+            onStartSecretChatError={profileStartSecretError}
             keyPicture={isActiveSecretChat ? activeSecretKeys.record?.keyPicture : null}
           />
         </Suspense>

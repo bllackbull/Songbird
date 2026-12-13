@@ -44,8 +44,23 @@ export async function hasSecretChatRecord(chatId) {
 
 const pendingRecordLoads = new Map();
 const rekeyInFlight = new Map();
+const recordWrites = new Map();
 
 const cacheKey = (chatId) => String(chatId || "").toLowerCase();
+
+// One write queue per chat: sends, re-keys and receive high-water updates all
+// read-modify-write the same record, so they must not interleave.
+const withRecordWrite = (chatId, task) => {
+  const key = cacheKey(chatId);
+  const previous = recordWrites.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  recordWrites.set(key, next);
+  const release = () => {
+    if (recordWrites.get(key) === next) recordWrites.delete(key);
+  };
+  next.then(release, release);
+  return next;
+};
 
 const getRecord = async (chatId) => {
   const key = cacheKey(chatId);
@@ -89,8 +104,8 @@ const decryptWithRecord = async (record, envelope) => {
     try {
       const key = await keyForEpoch(record, epoch);
       if (!key) continue;
-      const { plaintext } = await decryptSecretMessage(key, envelope);
-      return { plaintext, epoch };
+      const { plaintext, sequenceNumber } = await decryptSecretMessage(key, envelope);
+      return { plaintext, epoch, sequenceNumber };
     } catch {
       // Wrong epoch key (or tampered row) — try the next retained key.
     }
@@ -100,28 +115,57 @@ const decryptWithRecord = async (record, envelope) => {
 
 // Persist a move to a newer epoch, keeping every older key. Returns the
 // updated record, or null when the move is not forward/possible.
-const adoptEpoch = async (chatId, record, epoch) => {
-  try {
-    if (!record?.privateKey || !record?.peerPublicKeyBase64) return null;
-    if (!Number.isInteger(epoch) || epoch <= Number(record.epoch || 0)) return null;
-    const key = await deriveSecretChatKey(
-      record.privateKey,
-      record.peerPublicKeyBase64,
-      epoch,
-    );
-    const nextRecord = {
-      ...record,
-      epoch,
-      epochKeys: { ...(record.epochKeys || {}), [epoch]: key },
-      epochMessageCount: 0,
-      epochStartedAt: Date.now(),
-    };
-    await saveSecretChatKeys(chatId, nextRecord);
-    return nextRecord;
-  } catch {
-    return null;
-  }
-};
+const adoptEpoch = (chatId, record, epoch) =>
+  withRecordWrite(chatId, async () => {
+    try {
+      if (!record?.privateKey || !record?.peerPublicKeyBase64) return null;
+      if (!Number.isInteger(epoch)) return null;
+      const fresh = (await loadSecretChatKeys(cacheKey(chatId))) || record;
+      if (epoch <= Number(fresh.epoch || 0)) return fresh;
+      const key = await deriveSecretChatKey(
+        fresh.privateKey,
+        fresh.peerPublicKeyBase64,
+        epoch,
+      );
+      const nextRecord = {
+        ...fresh,
+        epoch,
+        epochKeys: { ...(fresh.epochKeys || {}), [epoch]: key },
+        epochMessageCount: 0,
+        epochStartedAt: Date.now(),
+      };
+      const saved = await saveSecretChatKeys(cacheKey(chatId), nextRecord);
+      return saved ? nextRecord : null;
+    } catch {
+      return null;
+    }
+  });
+
+// High-water mark per epoch and sender: both peers start their own seq at 0,
+// so a seq at or below this mark is a replay only from that same sender.
+// Epochs keep separate marks so a late older-epoch row and a speculatively
+// healed future epoch still open.
+const receiveSeq = (chatId, epoch, seq, sender) =>
+  withRecordWrite(chatId, async () => {
+    try {
+      if (!Number.isInteger(seq) || seq < 0) return true;
+      const key = cacheKey(chatId);
+      const record = await loadSecretChatKeys(key);
+      if (!record) return false;
+      const marks = { ...(record.receivedSeqByEpoch || {}) };
+      const markKey = `${epoch}:${sender ?? "peer"}`;
+      const high = Number(marks[markKey]);
+      if (Number.isFinite(high) && seq <= high) return false;
+      marks[markKey] = seq;
+      const saved = await saveSecretChatKeys(key, {
+        ...record,
+        receivedSeqByEpoch: marks,
+      });
+      return Boolean(saved);
+    } catch {
+      return false;
+    }
+  });
 
 // Control envelopes carry JSON with a `type` field; ordinary messages carry
 // the bare plaintext. Non-JSON text that starts with "{" stays a message.
@@ -173,11 +217,11 @@ export async function decryptSecretChatMessage(chat, message) {
         try {
           const key = await keyForEpoch(record, nextEpoch);
           if (!key) continue;
-          const candidate = {
-            plaintext: (await decryptSecretMessage(key, envelope)).plaintext,
-            epoch: nextEpoch,
-          };
-          opened = candidate;
+          const { plaintext, sequenceNumber } = await decryptSecretMessage(
+            key,
+            envelope,
+          );
+          opened = { plaintext, epoch: nextEpoch, sequenceNumber };
           record = (await adoptEpoch(chatId, record, nextEpoch)) || record;
         } catch {
           // wrong epoch — keep trying
@@ -190,6 +234,16 @@ export async function decryptSecretChatMessage(chat, message) {
       if (control.type === "rekey") {
         await adoptEpoch(chatId, record, Number(control.epoch));
       }
+      return null;
+    }
+    if (
+      !(await receiveSeq(
+        chatId,
+        opened.epoch,
+        opened.sequenceNumber,
+        message?.user_id,
+      ))
+    ) {
       return null;
     }
     // Only rows opened with the current epoch key indicate fresh message
@@ -211,34 +265,34 @@ export async function decryptSecretChatMessage(chat, message) {
  * string, or null when no key record exists.
  */
 export async function encryptSecretChatMessage(chatId, plaintext, sequenceNumber) {
+  const key = cacheKey(chatId);
+  if (!key) return null;
   try {
-    const key = cacheKey(chatId);
-    if (!key) return null;
-    const record = await loadSecretChatKeys(key);
-    if (!record) return null;
-    const epochKey = await keyForEpoch(record, Number(record.epoch || 0));
-    if (!epochKey) return null;
-    const explicitSeq =
-      Number.isInteger(sequenceNumber) && sequenceNumber >= 0
-        ? sequenceNumber
-        : null;
-    const seq = explicitSeq ?? Number(record.seq || 0);
-    const envelope = await encryptSecretMessage(
-      epochKey,
-      String(plaintext ?? ""),
-      seq,
-    );
-    if (explicitSeq === null) {
-      // shortcut: seq/count RMW is not serialized against a concurrent
-      // re-key adoption; duplicate seqs are harmless (AEAD binds them
-      // per-envelope), upgrade if send retries ever grow teeth.
-      await saveSecretChatKeys(key, {
-        ...record,
-        seq: seq + 1,
-        epochMessageCount: Number(record.epochMessageCount || 0) + 1,
-      });
-    }
-    return envelope;
+    return await withRecordWrite(key, async () => {
+      const record = await loadSecretChatKeys(key);
+      if (!record) return null;
+      const epochKey = await keyForEpoch(record, Number(record.epoch || 0));
+      if (!epochKey) return null;
+      const explicitSeq =
+        Number.isInteger(sequenceNumber) && sequenceNumber >= 0
+          ? sequenceNumber
+          : null;
+      const seq = explicitSeq ?? Number(record.seq || 0);
+      const envelope = await encryptSecretMessage(
+        epochKey,
+        String(plaintext ?? ""),
+        seq,
+      );
+      if (explicitSeq === null) {
+        const saved = await saveSecretChatKeys(key, {
+          ...record,
+          seq: seq + 1,
+          epochMessageCount: Number(record.epochMessageCount || 0) + 1,
+        });
+        if (!saved) return null;
+      }
+      return envelope;
+    });
   } catch {
     return null;
   }
@@ -257,10 +311,10 @@ export async function maybeRekeySecretChat(chatId) {
   if (!key) return null;
   const inFlight = rekeyInFlight.get(key);
   if (inFlight) return inFlight;
-  const promise = (async () => {
+  const promise = withRecordWrite(key, async () => {
     try {
-      // Always read fresh: the send path mutates seq/epochMessageCount
-      // directly in IndexedDB, so a cached record could double-count.
+      // The send path mutates seq/epochMessageCount in IndexedDB, so re-read
+      // inside the write queue instead of trusting a cached record.
       const record = await loadSecretChatKeys(key);
       if (!record?.privateKey || !record?.peerPublicKeyBase64) return null;
       const count = Number(record.epochMessageCount || 0);
@@ -269,29 +323,39 @@ export async function maybeRekeySecretChat(chatId) {
         startedAt > 0 && Date.now() - startedAt >= EPOCH_MAX_AGE_MS;
       if (count < EPOCH_MESSAGE_LIMIT && !ageExpired) return null;
       const nextEpoch = Number(record.epoch || 0) + 1;
-      const nextRecord = await adoptEpoch(key, record, nextEpoch);
-      if (!nextRecord) return null;
+      const epochKey = await deriveSecretChatKey(
+        record.privateKey,
+        record.peerPublicKeyBase64,
+        nextEpoch,
+      );
+      const seq = Number(record.seq || 0);
       const rekeyEnvelope = await encryptSecretMessage(
-        nextRecord.epochKeys[nextEpoch],
+        epochKey,
         JSON.stringify({
           type: "rekey",
           epoch: nextEpoch,
           sentAt: Date.now(),
         }),
-        Number(record.seq || 0),
+        seq,
       );
       const finalRecord = {
-        ...nextRecord,
-        seq: Number(record.seq || 0) + 1,
+        ...record,
+        epoch: nextEpoch,
+        epochKeys: { ...(record.epochKeys || {}), [nextEpoch]: epochKey },
+        epochMessageCount: 0,
+        epochStartedAt: Date.now(),
+        seq: seq + 1,
       };
-      await saveSecretChatKeys(key, finalRecord);
-      return { record: finalRecord, rekeyEnvelope };
+      const saved = await saveSecretChatKeys(key, finalRecord);
+      return saved ? { record: finalRecord, rekeyEnvelope } : null;
     } catch {
       return null;
-    } finally {
-      rekeyInFlight.delete(key);
     }
-  })();
+  });
   rekeyInFlight.set(key, promise);
+  const release = () => {
+    if (rekeyInFlight.get(key) === promise) rekeyInFlight.delete(key);
+  };
+  promise.then(release, release);
   return promise;
 }

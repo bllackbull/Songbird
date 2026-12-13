@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { describe, test, expect } from "vitest";
 import request from "supertest";
 import { makeApp, makeUserStore } from "../helpers/makeApp.js";
@@ -6,16 +7,27 @@ const ALICE_ID = "a0a0a0a0-b1b1-4c2c-8d3d-e4e4e4e4e4e4";
 const BOB_ID = "b0b0b0b0-c1c1-4d2d-9e3e-f5f5f5f5f5f5";
 const CHAT_ID = "c0c0c0c0-d1d1-4e2e-af3f-060606060606";
 const MSG_ID = "d0d0d0d0-e1e1-4f2f-b040-171717171717";
-const INITIATOR_KEY = Buffer.from("initiator key").toString("base64");
-const RESPONDER_KEY = Buffer.from("responder key").toString("base64");
+
+function makeSpkiKey() {
+  const { publicKey } = crypto.generateKeyPairSync("ed25519");
+  return publicKey.export({ type: "spki", format: "der" }).toString("base64");
+}
+
+const INITIATOR_KEY = makeSpkiKey();
+const RESPONDER_KEY = makeSpkiKey();
 
 function makeContext() {
   const chats = new Map();
   const state = { value: null };
+  const memberIds = new Set([ALICE_ID, BOB_ID]);
+  let acceptResult = 1;
   const createSecretChatCalls = [];
   const acceptSecretChatCalls = [];
   const createMessageCalls = [];
   const events = [];
+  const sseEvents = [];
+  const deletedChatIds = [];
+  const findChatByIdCalls = [];
   const pushes = [];
   const createdIdsByClientRequestId = new Map();
   const messagesById = new Map();
@@ -50,8 +62,9 @@ function makeContext() {
   ]);
 
   const deps = {
-    isMember: () => true,
+    isMember: (_chatId, userId) => memberIds.has(String(userId)),
     findChatById: (id) => {
+      findChatByIdCalls.push(id);
       const chat = chats.get(id);
       return chat ? { ...chat, secret_state: state.value } : null;
     },
@@ -65,13 +78,22 @@ function makeContext() {
     },
     createSecretChat: (args) => {
       createSecretChatCalls.push(args);
-      chats.set(CHAT_ID, { id: CHAT_ID, type: "secret_dm" });
+      chats.set(CHAT_ID, {
+        id: CHAT_ID,
+        type: "secret_dm",
+        created_by_user_id: ALICE_ID,
+      });
       state.value = "pending";
       return CHAT_ID;
     },
     acceptSecretChat: async (chatId, key) => {
       acceptSecretChatCalls.push([chatId, key]);
-      state.value = "active";
+      if (acceptResult === 1) state.value = "active";
+      return acceptResult;
+    },
+    deleteChatById: async (id) => {
+      deletedChatIds.push(id);
+      return { storedNames: [] };
     },
     createMessage: (...args) => {
       createMessageCalls.push(args);
@@ -85,7 +107,11 @@ function makeContext() {
       messagesById.has(id)
         ? messagesById.get(id)
         : { id: MSG_ID, chat_id: CHAT_ID },
-    listChatMembers: () => [{ id: BOB_ID, username: "bob" }],
+    emitSseEvent: (username, payload) => sseEvents.push({ username, payload }),
+    listChatMembers: () => [
+      { id: ALICE_ID, username: "alice" },
+      { id: BOB_ID, username: "bob" },
+    ],
     listMutedUserIdsForChat: () => [],
     sendPushNotificationToUsers: async (recipients, payload) => {
       pushes.push({ recipients, payload });
@@ -110,17 +136,27 @@ function makeContext() {
 
   const { app, sessionStore } = makeApp({ userStore, deps });
   sessionStore.createSession(ALICE_ID, "sid-alice");
+  sessionStore.createSession(BOB_ID, "sid-bob");
   const auth = { Cookie: "sid=sid-alice" };
+  const bobAuth = { Cookie: "sid=sid-bob" };
 
   return {
     app,
     auth,
+    bobAuth,
     chats,
     state,
+    memberIds,
+    setAcceptResult: (value) => {
+      acceptResult = value;
+    },
     createSecretChatCalls,
     acceptSecretChatCalls,
     createMessageCalls,
     events,
+    sseEvents,
+    deletedChatIds,
+    findChatByIdCalls,
     pushes,
     pushCalled,
     messagesById,
@@ -138,10 +174,10 @@ async function createSecretChat(ctx) {
     });
 }
 
-async function acceptSecretChat(ctx) {
+async function acceptSecretChat(ctx, auth = ctx.bobAuth) {
   return request(ctx.app)
     .post(`/api/chats/secret/${CHAT_ID}/accept`)
-    .set(ctx.auth)
+    .set(auth)
     .send({ responderPublicKey: RESPONDER_KEY });
 }
 
@@ -261,7 +297,7 @@ describe("secret chat handshake and message API", () => {
     });
     ctx.state.value = "pending";
 
-    const res = await acceptSecretChat(ctx);
+    const res = await acceptSecretChat(ctx, ctx.auth);
 
     expect(res.status).toBe(403);
     expect(ctx.acceptSecretChatCalls).toHaveLength(0);
@@ -352,5 +388,136 @@ describe("secret chat handshake and message API", () => {
       });
     expect(to.status).toBe(400);
     expect(to.body.error).toMatch(/secret/i);
+  });
+
+  test("rejects starting a secret chat with yourself", async () => {
+    const ctx = makeContext();
+    const res = await request(ctx.app)
+      .post("/api/chats/secret")
+      .set(ctx.auth)
+      .send({ from: "alice", to: "alice", initiatorPublicKey: INITIATOR_KEY });
+
+    expect(res.status).toBe(400);
+    expect(ctx.createSecretChatCalls).toHaveLength(0);
+  });
+
+  test("rejects an initiator public key that is not base64 SPKI", async () => {
+    const ctx = makeContext();
+    const res = await request(ctx.app)
+      .post("/api/chats/secret")
+      .set(ctx.auth)
+      .send({ from: "alice", to: "bob", initiatorPublicKey: "not-base64!!" });
+
+    expect(res.status).toBe(400);
+    expect(ctx.createSecretChatCalls).toHaveLength(0);
+  });
+
+  test("rejects a responder public key that is too short to be SPKI", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/accept`)
+      .set(ctx.bobAuth)
+      .send({ responderPublicKey: Buffer.from("tiny").toString("base64") });
+
+    expect(res.status).toBe(400);
+    expect(ctx.acceptSecretChatCalls).toHaveLength(0);
+  });
+
+  test("returns 409 when a concurrent accept updated no row", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    ctx.setAcceptResult(0);
+
+    const res = await acceptSecretChat(ctx);
+
+    expect(res.status).toBe(409);
+    expect(ctx.acceptSecretChatCalls).toEqual([[CHAT_ID, RESPONDER_KEY]]);
+    expect(ctx.events).not.toContainEqual(
+      expect.objectContaining({
+        payload: expect.objectContaining({ state: "active" }),
+      }),
+    );
+  });
+
+  test("destroys a secret chat for both members and emits chat_deleted", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/destroy`)
+      .set(ctx.auth)
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(ctx.deletedChatIds).toEqual([CHAT_ID]);
+    expect(ctx.sseEvents).toContainEqual({
+      username: "alice",
+      payload: { type: "chat_deleted", chatId: CHAT_ID },
+    });
+    expect(ctx.sseEvents).toContainEqual({
+      username: "bob",
+      payload: { type: "chat_deleted", chatId: CHAT_ID },
+    });
+    expect(ctx.events).toContainEqual({
+      chatId: CHAT_ID,
+      payload: { type: "chat_deleted", chatId: CHAT_ID },
+    });
+  });
+
+  test("rejects destroy by a non-member", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    ctx.memberIds.clear();
+
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/destroy`)
+      .set(ctx.auth)
+      .send({});
+
+    expect(res.status).toBe(403);
+    expect(ctx.deletedChatIds).toHaveLength(0);
+  });
+
+  test("rejects destroy of a non-secret chat", async () => {
+    const ctx = makeContext();
+    ctx.chats.set(CHAT_ID, {
+      id: CHAT_ID,
+      type: "dm",
+      created_by_user_id: ALICE_ID,
+    });
+
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/destroy`)
+      .set(ctx.auth)
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect(ctx.deletedChatIds).toHaveLength(0);
+  });
+
+  test("resolves the chat only once when deleting a message for everyone", async () => {
+    const ctx = makeContext();
+    ctx.chats.set(CHAT_ID, { id: CHAT_ID, type: "dm" });
+    ctx.messagesById.set(MSG_ID, {
+      id: MSG_ID,
+      chat_id: CHAT_ID,
+      user_id: ALICE_ID,
+    });
+    ctx.findChatByIdCalls.length = 0;
+
+    const res = await request(ctx.app)
+      .post("/api/messages/delete")
+      .set(ctx.auth)
+      .send({
+        chatId: CHAT_ID,
+        username: "alice",
+        messageId: MSG_ID,
+        scope: "everyone",
+      });
+
+    expect(res.status).toBe(200);
+    expect(ctx.findChatByIdCalls).toEqual([CHAT_ID]);
   });
 });

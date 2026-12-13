@@ -1,14 +1,29 @@
 import { validateUuidParams } from "../lib/uuidMiddleware.js";
 import { isSecretChat } from "../lib/chatTypes.js";
+import { createDeletionService } from "../lib/services/deletionService.js";
 
 const MAX_PUBLIC_KEY_CHARS = 4096;
 
 function isValidPublicKey(value) {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_PUBLIC_KEY_CHARS
-  );
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > MAX_PUBLIC_KEY_CHARS
+  ) {
+    return false;
+  }
+  const encoded = value.trim();
+  if (!encoded || encoded.length % 4 !== 0) return false;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
+
+  let bytes;
+  try {
+    bytes = Buffer.from(encoded, "base64");
+  } catch {
+    return false;
+  }
+  // Reject non-canonical base64 and values too short to be a real SPKI key.
+  return bytes.length >= 44 && bytes.toString("base64") === encoded;
 }
 
 function resolveMaybePromise(value) {
@@ -19,14 +34,29 @@ export function registerSecretChatRoutes(app, deps) {
   const {
     acceptSecretChat,
     createSecretChat,
+    deleteChatById,
+    deleteUserById,
     emitChatEvent,
+    emitSseEvent,
     findChatById,
+    findUserById,
     findUserByUsername,
     getSecretChatHandshake,
     isMember,
+    listChatMembers,
+    listChatsForUser,
     requireSession,
     requireSessionUsernameMatch,
   } = deps;
+
+  const deletionService = createDeletionService({
+    deleteChatById,
+    deleteUserById,
+    findChatById,
+    findUserById,
+    listChatMembers,
+    listChatsForUser,
+  });
 
   app.post("/api/chats/secret", async (req, res) => {
     const session = await requireSession(req, res);
@@ -46,6 +76,11 @@ export function registerSecretChatRoutes(app, deps) {
     );
     if (!target) {
       return res.status(404).json({ error: "User not found." });
+    }
+    if (String(target.id) === String(session.id)) {
+      return res
+        .status(400)
+        .json({ error: "You cannot start a secret chat with yourself." });
     }
 
     const chatId = await resolveMaybePromise(
@@ -115,7 +150,12 @@ export function registerSecretChatRoutes(app, deps) {
         return res.status(409).json({ error: "Secret chat is not pending." });
       }
 
-      await resolveMaybePromise(acceptSecretChat(chatId, responderPublicKey));
+      const updated = await resolveMaybePromise(
+        acceptSecretChat(chatId, responderPublicKey),
+      );
+      if (updated === 0) {
+        return res.status(409).json({ error: "Secret chat is not pending." });
+      }
 
       emitChatEvent(chatId, {
         type: "secret_chat_state",
@@ -130,6 +170,38 @@ export function registerSecretChatRoutes(app, deps) {
       // response is its only source. It is a public key and the accepter is a
       // verified chat member.
       return res.json({ ok: true, initiatorPublicKey: handshake.initiatorPublicKey });
+    },
+  );
+
+  app.post(
+    "/api/chats/secret/:chatId/destroy",
+    validateUuidParams("chatId"),
+    async (req, res) => {
+      const session = await requireSession(req, res);
+      if (!session) return;
+
+      const chatId = req.params.chatId;
+      const member = await resolveMaybePromise(isMember(chatId, session.id));
+      if (!member) {
+        return res.status(403).json({ error: "Not a member of this chat." });
+      }
+
+      const chat = await resolveMaybePromise(findChatById(chatId));
+      if (!chat) {
+        return res.status(404).json({ error: "Chat not found." });
+      }
+      if (!isSecretChat(chat)) {
+        return res.status(400).json({ error: "Not a secret chat." });
+      }
+
+      const result = await deletionService.deleteChat({ chatId });
+      result.sseEvents.forEach((ev) => {
+        try {
+          emitSseEvent(ev.targetUsername, ev.payload);
+        } catch (_) {}
+      });
+      emitChatEvent(chatId, { type: "chat_deleted", chatId });
+      return res.json({ ok: true });
     },
   );
 }

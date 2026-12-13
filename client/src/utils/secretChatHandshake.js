@@ -26,13 +26,14 @@ export async function startSecretChat(targetUsername, deps) {
     throw new Error("Server did not return a chat id.");
   }
 
-  await saveSecretChatKeys(chatId, {
+  const saved = await saveSecretChatKeys(chatId, {
     privateKey,
     peerPublicKeyBase64: null,
     keyPicture: null,
     epoch: 0,
     epochKeys: {},
   });
+  if (!saved) throw new Error("Failed to save secret chat keys.");
   return { chatId, publicKeyBase64 };
 }
 
@@ -63,12 +64,13 @@ export async function acceptSecretChatHandshake(chatId, deps) {
   const epochKey = await deriveSecretChatKey(privateKey, initiatorPublicKey, epoch);
   const keyPicture = await computeKeyPicture(initiatorPublicKey, responderPublicKey);
 
-  await saveSecretChatKeys(chatId, {
+  const saved = await saveSecretChatKeys(chatId, {
     privateKey,
     peerPublicKeyBase64: initiatorPublicKey,
     keyPicture,
     epoch,
     epochKeys: { [epoch]: epochKey },
   });
+  if (!saved) throw new Error("Failed to save secret chat keys.");
   return { keyPicture };
 }
