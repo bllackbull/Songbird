@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useRef } from "react";
-import { Close, Lock } from "../../icons/lucide.js";
+import { Close } from "../../icons/lucide.js";
 import { hasPersian } from "../../utils/fontUtils.js";
 import { getAvatarInitials } from "../../utils/avatarInitials.js";
 import Avatar from "../common/Avatar.jsx";
@@ -21,7 +21,6 @@ export default function NewChatModal({
   newChatLoading,
   canStartChat,
   startDirectMessage,
-  onStartSecretChat,
   onClose,
 }) {
   const dialogRef = useRef(null);
@@ -186,17 +185,6 @@ export default function NewChatModal({
         >
           Start chat
         </button>
-        {typeof onStartSecretChat === "function" ? (
-          <button
-            type="button"
-            onClick={() => onStartSecretChat(newChatSelection?.username)}
-            disabled={!canStartChat}
-            className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
-          >
-            <Lock size={16} />
-            Secret chat
-          </button>
-        ) : null}
       </div>
     </div>,
     document.body,

@@ -5984,16 +5984,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await loadChats({ silent: true });
       setActiveChatId(chatId);
       setMobileTab("chat");
-      setNewChatOpen(false);
-      setNewChatUsername("");
       setSecretKeysVersion((version) => version + 1);
       setProfileStartSecretError("");
       setProfileModalOpen(false);
     } catch (err) {
-      // Surface the failure wherever the user acted: the New DM modal or the
-      // 1:1 profile modal. Neither closes, so the user can retry.
+      // Surface the failure in the 1:1 profile modal — the only secret-chat
+      // entry point. The modal stays open so the user can retry.
       const message = err.message || "Unable to start the secret chat.";
-      setNewChatError(message);
       setProfileStartSecretError(message);
     }
   }
@@ -7608,7 +7605,6 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             newChatLoading={newChatLoading}
             canStartChat={canStartChat}
             startDirectMessage={startDirectMessage}
-            onStartSecretChat={handleStartSecretChat}
             onClose={closeNewChatModal}
           />
         </Suspense>
