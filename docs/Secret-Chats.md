@@ -20,7 +20,7 @@ Secret chats use a dedicated `secret_dm` chat type with client-side encryption b
 
 ## Starting & Using a Secret Chat
 
-1. **Initiate:** Open a user's 1-on-1 profile modal and click **Secret chat** (or choose **Secret chat** in the **New DM** modal). Your browser generates an ephemeral keypair and sends only the public key to the server.
+1. **Initiate:** Open a user's 1-on-1 profile modal and click **Secret chat**. Your browser generates an ephemeral keypair and sends only the public key to the server.
 2. **Pending State:** Until the recipient accepts, the initiator sees **"Waiting for the other end…"** in the chat footer and cannot send messages.
 3. **Accept:** The recipient sees an **Accept** button in the chat footer (there is no Decline button; deleting the chat removes it). Accepting generates the recipient's keypair, derives the shared epoch-0 key, and activates the chat for both sides.
 4. **Active Chat:** Once active, the message composer appears and an empty timeline displays **"End to End Encrypted"**.
