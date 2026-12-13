@@ -162,6 +162,7 @@ describe("secret chat UI states and restrictions", () => {
     window.sessionStorage.removeItem(OPEN_CHAT_ID_KEY);
     await deleteSecretChatKeys(CHAT_ID);
     await deleteIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice");
+    await deleteIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:bob");
     await deleteIdbCache(
       CACHE_STORES.messages,
       `songbird-chat-messages-cache:alice:${CHAT_ID}`,
@@ -198,7 +199,10 @@ describe("secret chat UI states and restrictions", () => {
     });
     await openSecretChat();
 
-    await expect.element(page.getByText("Waiting for the other end…")).toBeInTheDocument();
+    const waiting = page.getByText("Waiting for the other end…");
+    await expect.element(waiting).toBeInTheDocument();
+    // The waiting label is text-only: the lock moved to the Encrypted chip.
+    expect(waiting.elements()[0].querySelector("svg")).toBeNull();
     expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
     expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
   });
@@ -235,7 +239,10 @@ describe("secret chat UI states and restrictions", () => {
     await seedRecord(keys);
     await openSecretChat();
 
-    await expect.element(page.getByText("End to End Encrypted")).toBeInTheDocument();
+    const chip = page.getByText("End to End Encrypted");
+    await expect.element(chip).toBeInTheDocument();
+    // The chip carries the lock icon; "Say something to start" stays text-only.
+    expect(chip.elements()[0].querySelector("svg")).not.toBeNull();
     expect(page.getByText("Say something to start").elements().length).toBe(0);
   });
 
@@ -425,51 +432,47 @@ describe("secret chat UI states and restrictions", () => {
     expect(page.getByRole("button", { name: /video/i }).elements().length).toBe(0);
   });
 
-  test("a failed secret chat start surfaces the error and keeps the modal open", async () => {
-    const fetchMock = vi.fn(async (_url, _options = {}) => {
+  test("a failed secret chat start surfaces the error in the profile modal", async () => {
+    // Real handler path: ChatPage loads a normal 1:1 DM (the secret chat's
+    // own profile has no start action), the user opens its profile and clicks
+    // Secret chat, the stubbed server 404s the handshake, and the handler's
+    // error must render inside the modal — the only secret-chat entry point.
+    const dmChat = {
+      id: "22222222-2222-4222-8222-222222222229",
+      type: "dm",
+      members: [
+        { ...ME, role: "member" },
+        { ...PEER, role: "member", user_role: "user", user_verified: 0 },
+      ],
+      last_message: "",
+      last_time: "2026-12-13T10:00:00.000Z",
+      last_message_files: [],
+      unread_count: 0,
+      muted: 0,
+    };
+    const api = stubApi({ chatOverrides: dmChat });
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
       const url = String(_url || "");
       if (url.includes("/api/chats/secret")) {
         return jsonRes({ error: "User not found." }, false, 404);
       }
-      if (url.includes("/api/users")) {
-        return jsonRes({ users: [PEER] });
-      }
-      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
-        return jsonRes({ chats: [] });
-      }
-      if (url.includes("/api/health")) return jsonRes({ ok: true });
-      if (url.includes("/api/settings")) return jsonRes({ settings: [] });
-      if (url.includes("/api/presence")) return jsonRes({});
-      if (url.includes("/api/messages")) return jsonRes({ messages: [], hasMore: false });
-      return jsonRes({}, true, 200);
+      return api.defaultRoute(url);
     });
-    vi.stubGlobal("fetch", fetchMock);
+    window.sessionStorage.setItem(OPEN_CHAT_ID_KEY, dmChat.id);
     renderChatPage();
 
-    // Open the New DM modal via the sidebar Create menu.
-    await page.getByRole("button", { name: "Create" }).click();
-    await page.getByRole("button", { name: "New DM" }).click();
-
-    const usernameInput = page.getByPlaceholder("username");
-    await expect.element(usernameInput).toBeInTheDocument();
-    await usernameInput.fill("bob");
-    // Wait for the debounced search to resolve, select the result so
-    // canStartChat becomes true, then start the secret chat.
-    await vi.waitFor(() => {
-      expect(page.getByText("Bob").elements().length).toBeGreaterThan(0);
-    });
-    // The result row is a button containing the username; the row also shows
-    // the peer username separately, so scope to the row button.
-    const resultRow = page.getByRole("button", { name: /bob/i }).first();
-    await resultRow.click();
+    // Open the profile: click the chat window header title button.
+    await page.getByRole("button", { name: "Bob", exact: true }).last().click();
 
     const secretAction = page.getByRole("button", { name: /secret chat/i });
     await expect.element(secretAction).toBeInTheDocument();
     await secretAction.click();
 
-    // The modal stays open and the error is visible.
+    // The handler caught the 404 and surfaced the server error in the modal.
     await expect.element(page.getByText(/user not found/i)).toBeInTheDocument();
-    await expect.element(page.getByText("New DM")).toBeInTheDocument();
+    expect(
+      api.fetchMock.mock.calls.some(([url]) => String(url).includes("/api/chats/secret")),
+    ).toBe(true);
   });
 
   test("pending recipient Accept disables itself while the handshake runs", async () => {

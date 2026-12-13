@@ -1632,8 +1632,7 @@ export default function ChatWindowPanel({
           {showSecretChatFooter ? (
             <div className="flex flex-col items-center gap-2">
               {secretChatState === "pending-initiator" ? (
-                <p className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-200">
-                  <Lock size={16} />
+                <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-200">
                   Waiting for the other end…
                 </p>
               ) : secretChatState === "unavailable" ? (
