@@ -360,9 +360,9 @@ describe("secretChatMessages", () => {
     expect(duplicate).toBeNull();
 
     const stale = await encryptSecretMessage(keys.epochKey, "seq three", 3);
-    expect(
-      await decryptSecretChatMessage(secretChat(), secretRow(stale, "seq-3")),
-    ).toBeNull();
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(stale, "seq-3")),
+    ).resolves.toMatchObject({ body: "seq three" });
 
     const newer = await encryptSecretMessage(keys.epochKey, "seq six", 6);
     await expect(
@@ -393,6 +393,19 @@ describe("secretChatMessages", () => {
     await expect(
       decryptSecretChatMessage(secretChat(), secretRow(older, "row-1")),
     ).resolves.toMatchObject({ body: "older row" });
+  });
+
+  test("out-of-order rows from the same sender are all delivered", async () => {
+    await seedRecord(keys);
+    const later = await encryptSecretMessage(keys.epochKey, "sent later", 3);
+    const earlier = await encryptSecretMessage(keys.epochKey, "sent earlier", 1);
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(later, "row-3")),
+    ).resolves.toMatchObject({ body: "sent later" });
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(earlier, "row-1")),
+    ).resolves.toMatchObject({ body: "sent earlier" });
   });
 
   test("the same seq from a different sender is not treated as a duplicate", async () => {

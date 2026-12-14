@@ -161,9 +161,9 @@ const receiveSeq = (chatId, epoch, seq, sender, rowId) =>
       if (rowKey && acceptedRowIds.includes(rowKey)) return true;
       const marks = { ...(record.receivedSeqByEpoch || {}) };
       const markKey = `${epoch}:${sender ?? "peer"}`;
-      const high = Number(marks[markKey]);
-      if (Number.isFinite(high) && seq <= high) return false;
-      marks[markKey] = seq;
+      const seen = Array.isArray(marks[markKey]) ? marks[markKey] : [];
+      if (seen.includes(seq)) return false;
+      marks[markKey] = [...seen, seq].slice(-500);
       const saved = await saveSecretChatKeys(key, {
         ...record,
         receivedSeqByEpoch: marks,
