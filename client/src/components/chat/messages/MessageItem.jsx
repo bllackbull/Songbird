@@ -17,6 +17,7 @@ import {
 } from "../../../icons/lucide.js";
 import { SongbirdIcon, TelegramIcon } from "../../../icons/BrandIcons.jsx";
 import { hasPersian } from "../../../utils/fontUtils.js";
+import { isSecretChatEnvelopeBody } from "../../../utils/secretChatMessages.js";
 import { getAvatarInitials } from "../../../utils/avatarInitials.js";
 import { formatCompactCount, formatDayLabel } from "../../../utils/chatFormat.js";
 import ContextMenuSurface from "../../context-menu/ContextMenuSurface.jsx";
@@ -156,6 +157,7 @@ export const MessageItem = memo(function MessageItem({
   isGroupChat = false,
   isChannelChat = false,
   isSavedChat = false,
+  isSecretChat = false,
   chatId = null,
   chatName = "",
   chatColor = null,
@@ -623,7 +625,9 @@ export const MessageItem = memo(function MessageItem({
       replyBodyText,
     );
   const normalizedReplyPreview =
-    replyCallLog
+    isSecretChat && isSecretChatEnvelopeBody(replyTarget?.body)
+      ? "Encrypted message"
+      : replyCallLog
       ? replyCallLogLabel
       : replyTarget?.icon === "voice"
       ? /^Sent (a voice message|\d+ voice messages)$/i.test(replyBodyText)

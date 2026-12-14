@@ -112,7 +112,7 @@ export function useAppContextMenu({
         const linkTarget = findContextMenuLinkTarget(event?.target, targetEl);
         const files = getMessageFiles(message);
         items.push(
-          ...(canReplyToMessage && !isSecretChat
+          ...(canReplyToMessage
             ? [
                 {
                   id: "reply",

@@ -246,12 +246,26 @@ describe("secret chat handshake and message API", () => {
     expect(ctx.createMessageCalls[0][6]).toEqual({ skipStorageEncryption: true });
   });
 
-  test("rejects replies in a secret chat", async () => {
+  test("allows replies in a secret chat to a message in the same chat", async () => {
     const ctx = makeContext();
     await createSecretChat(ctx);
     await acceptSecretChat(ctx);
 
     const res = await sendMessage(ctx, { replyToMessageId: MSG_ID });
+
+    expect(res.status).toBe(200);
+    expect(ctx.createMessageCalls).toHaveLength(1);
+  });
+
+  test("rejects a secret chat reply to a message from another chat", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+    const OTHER_CHAT_ID = "e0e0e0e0-f1f1-4a3a-b1b2-282828282828";
+    const otherMsgId = "f0f0f0f0-a1a1-4b4b-c2c3-393939393939";
+    ctx.messagesById.set(otherMsgId, { id: otherMsgId, chat_id: OTHER_CHAT_ID });
+
+    const res = await sendMessage(ctx, { replyToMessageId: otherMsgId });
 
     expect(res.status).toBe(400);
     expect(ctx.createMessageCalls).toHaveLength(0);

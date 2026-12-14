@@ -1050,10 +1050,11 @@ export default function ChatWindowPanel({
       getMessageDayLabel={getMessageDayLabel}
       isDesktop={isDesktop}
       isMobileTouchDevice={isMobileTouchDevice}
-      onReply={isSecretChat ? undefined : onReplyToMessage}
-      canSwipeReply={isSecretChat ? false : canSwipeReply}
+      onReply={onReplyToMessage}
+      canSwipeReply={canSwipeReply}
       isGroupChat={isGroupChat}
       isChannelChat={isChannelChat}
+      isSecretChat={isSecretChat}
       isSavedChat={isSavedChat}
       chatId={activeChatId}
       chatName={activeFallbackTitle}

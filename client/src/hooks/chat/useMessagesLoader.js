@@ -381,17 +381,26 @@ export function useMessagesLoader({
             ([id, color]) => Boolean(id) && Boolean(color),
           ),
       );
+      const replyBodyByMessageId = new Map(
+        nextMessages
+          .filter((message) => isSecretChatEnvelopeBody(message?.body) === false)
+          .map((message) => [String(message?.id || ""), message.body]),
+      );
       const nextMessagesWithReplyIcons = nextMessages.map((message) => {
         if (!message?.replyTo) return message;
         const replyId = String(message.replyTo.id || "");
         if (!replyId) return message;
         const resolvedIcon = replyIconByMessageId.get(replyId) || null;
         const resolvedColor = replyColorByMessageId.get(replyId) || null;
-        if (!resolvedIcon && !resolvedColor) return message;
+        const resolvedBody = replyBodyByMessageId.get(replyId);
+        const replyBodyIsEnvelope = isSecretChatEnvelopeBody(message.replyTo.body);
+        const useResolvedBody = replyBodyIsEnvelope && resolvedBody !== undefined;
+        if (!resolvedIcon && !resolvedColor && !useResolvedBody) return message;
         return {
           ...message,
           replyTo: {
             ...message.replyTo,
+            ...(useResolvedBody ? { body: resolvedBody } : {}),
             icon: resolvedIcon || message.replyTo.icon || null,
             color: resolvedColor || message.replyTo.color || null,
           },

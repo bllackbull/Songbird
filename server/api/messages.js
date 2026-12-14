@@ -1725,11 +1725,6 @@ function registerMessageRoutes(app, deps) {
           .status(403)
           .json({ error: "Secret chat is not active." });
       }
-      if (replyToMessageId) {
-        return res
-          .status(400)
-          .json({ error: "Replies are not supported in secret chats." });
-      }
     }
 
     if (replyToMessageId) {

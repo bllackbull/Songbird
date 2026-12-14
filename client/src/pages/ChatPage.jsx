@@ -995,11 +995,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       ? (activeChat?.group_color || "#10b981")
       : (msg.color || "#10b981");
     const preview = resolveReplyPreview(msg);
+    const isUndecryptedSecret =
+      isActiveSecretChat && isSecretChatEnvelopeBody(msg.body);
     setReplyTarget({
       id: targetId,
       username: msg.username || "",
       nickname: msg.nickname || "",
-      body: preview.text,
+      body: isUndecryptedSecret ? "Encrypted message" : preview.text,
       icon: preview.icon,
       displayName: replyName || "Unknown",
       color: replyColor,
@@ -5914,8 +5916,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       // behave exactly as before.
       _wireBody: isSecretDm ? secretEnvelope : undefined,
       body: isSecretDm ? secretEnvelope : trimmedBody,
-      // Secret chats reject replies server-side; never attach a reply target.
-      replyTo: isSecretDm ? null : replyPayload,
+      replyTo: replyPayload,
     };
     await sendPendingMessage(pendingMessage);
     stopTypingIndicator(activeChatId);
