@@ -145,7 +145,7 @@ const adoptEpoch = (chatId, record, epoch) =>
 // so a seq at or below this mark is a replay only from that same sender.
 // Epochs keep separate marks so a late older-epoch row and a speculatively
 // healed future epoch still open.
-const receiveSeq = (chatId, epoch, seq, sender) =>
+const receiveSeq = (chatId, epoch, seq, sender, rowId) =>
   withRecordWrite(chatId, async () => {
     try {
       if (!Number.isInteger(seq) || seq < 0) return true;
@@ -155,8 +155,12 @@ const receiveSeq = (chatId, epoch, seq, sender) =>
       const marks = { ...(record.receivedSeqByEpoch || {}) };
       const markKey = `${epoch}:${sender ?? "peer"}`;
       const high = Number(marks[markKey]);
-      if (Number.isFinite(high) && seq <= high) return false;
+      // A re-read of the row already accepted at this seq is a history reload, not a replay.
+      const isSameRow =
+        seq === high && rowId != null && marks[`${markKey}:row`] === String(rowId);
+      if (Number.isFinite(high) && seq <= high) return isSameRow;
       marks[markKey] = seq;
+      marks[`${markKey}:row`] = rowId != null ? String(rowId) : null;
       const saved = await saveSecretChatKeys(key, {
         ...record,
         receivedSeqByEpoch: marks,
@@ -188,12 +192,13 @@ const isControlPayload = (plaintext) => {
 };
 
 /**
- * Decrypt one secret-chat row. Returns the message with plaintext `body`,
- * or null when keys are missing, decryption fails, or the row is a control
- * envelope. Peer re-key announcements are adopted, and rows the retained
- * keys cannot open trigger a speculative next-epoch derivation so a missed
- * control row still heals. Rows decrypting with the current epoch key also
- * run the re-key threshold check (load-time re-key). Rows without an
+ * Decrypt one secret-chat row. Returns the message with plaintext `body`.
+ * When no retained key opens the row (or keys are missing) the message is
+ * returned with its encrypted body. Returns null for control envelopes and
+ * replayed sequence numbers. Peer re-key announcements are adopted, and rows
+ * the retained keys cannot open trigger a speculative next-epoch derivation so
+ * a missed control row still heals. Rows decrypting with the current epoch key
+ * also run the re-key threshold check (load-time re-key). Rows without an
  * envelope body pass through unchanged.
  */
 export async function decryptSecretChatMessage(chat, message) {
@@ -202,7 +207,7 @@ export async function decryptSecretChatMessage(chat, message) {
     if (!envelope.startsWith(ENVELOPE_PREFIX)) return message || null;
     const chatId = chat?.id ?? message?.chat_id ?? null;
     let record = await getRecord(chatId);
-    if (!record) return null;
+    if (!record) return message;
     let opened = await decryptWithRecord(record, envelope);
     if (!opened) {
       // Peer re-keyed without a readable control row: try the next few epochs
@@ -228,7 +233,8 @@ export async function decryptSecretChatMessage(chat, message) {
         }
       }
     }
-    if (!opened) return null;
+    // Keys missing or no retained key opens the row: show the envelope as-is.
+    if (!opened) return message;
     const control = isControlPayload(opened.plaintext);
     if (control) {
       if (control.type === "rekey") {
@@ -242,6 +248,7 @@ export async function decryptSecretChatMessage(chat, message) {
         opened.epoch,
         opened.sequenceNumber,
         message?.user_id,
+        message?.id,
       ))
     ) {
       return null;
@@ -253,7 +260,7 @@ export async function decryptSecretChatMessage(chat, message) {
     }
     return { ...message, body: opened.plaintext };
   } catch {
-    return null;
+    return message || null;
   }
 }
 

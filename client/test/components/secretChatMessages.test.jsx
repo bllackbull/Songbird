@@ -370,6 +370,19 @@ describe("secretChatMessages", () => {
     ).resolves.toMatchObject({ body: "seq six" });
   });
 
+  test("re-reading the same row (history reload) still returns the message", async () => {
+    await seedRecord(keys);
+    const envelope = await encryptSecretMessage(keys.epochKey, "history row", 7);
+    const row = secretRow(envelope, "row-7");
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "history row" });
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "history row" });
+  });
+
   test("the same seq from a different sender is not treated as a duplicate", async () => {
     await seedRecord(keys);
     const peerEnvelope = await encryptSecretMessage(keys.epochKey, "from peer", 0);
