@@ -386,6 +386,16 @@ describe("secretChatMessages", () => {
     ).resolves.toMatchObject({ body: "from me" });
   });
 
+  test("a row that cannot be decrypted is returned with its encrypted body", async () => {
+    await seedRecord(keys);
+    const foreignKey = await deriveSecretChatKey(keys.privateKey, keys.peerPublicKeyBase64, 42);
+    const envelope = await encryptSecretMessage(foreignKey, "unreadable", 0);
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(envelope, "undecryptable")),
+    ).resolves.toMatchObject({ id: "undecryptable", body: envelope });
+  });
+
   test("epoch heal still accepts a lower seq in a newly opened epoch", async () => {
     const { privateKey, peerPublicKeyBase64 } = keys;
     await seedRecord(keys);

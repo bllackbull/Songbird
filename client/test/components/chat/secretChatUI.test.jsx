@@ -475,6 +475,71 @@ describe("secret chat UI states and restrictions", () => {
     ).toBe(true);
   });
 
+  test("starting a secret chat exits sidebar search mode and shows the row", { timeout: 45000 }, async () => {
+    // User flow: search for a user (sidebar enters search mode), open their
+    // profile, click Secret chat. The sidebar must return to the chat list
+    // with the new locked row visible — not stay stuck in search results.
+    const secretChat = buildSecretChat();
+    const dmChat = {
+      ...secretChat,
+      id: "33333333-3333-4333-8333-333333333333",
+      type: "dm",
+    };
+    const api = stubApi();
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      const method = String(_options?.method || "GET").toUpperCase();
+      if (url.includes("/api/discover")) {
+        return jsonRes({ users: [PEER], groups: [], channels: [] });
+      }
+      if (url.includes("/api/chats/secret")) {
+        return jsonRes({ id: CHAT_ID }, true, 200);
+      }
+      if (url.endsWith("/api/chats") && method === "POST") {
+        return jsonRes({ id: dmChat.id, type: "dm" }, true, 200);
+      }
+      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+        return jsonRes({ chats: [secretChat, dmChat] });
+      }
+      if (url.includes("/api/messages")) {
+        return jsonRes({ messages: [], hasMore: false });
+      }
+      return api.defaultRoute(url);
+    });
+    renderChatPage();
+    // Desktop viewport: the sidebar (and its search mode) must be visible.
+    await page.viewport(1280, 800);
+
+    // Enter search mode by focusing the sidebar search box.
+    const searchBox = page.getByPlaceholder("Search");
+    await expect.element(searchBox).toBeInTheDocument();
+    await searchBox.click();
+    await searchBox.fill("bob");
+    await vi.waitFor(() => {
+      expect(
+        page.getByRole("button", { name: /bob/i }).elements().length,
+      ).toBeGreaterThan(0);
+    });
+
+    // Discover row opens the DM, then the header title opens the profile.
+    await page.getByRole("button", { name: /bob/i }).click();
+    await page.getByRole("button", { name: "Bob", exact: true }).last().click();
+    const secretAction = page.getByRole("button", { name: /secret chat/i });
+    await expect.element(secretAction).toBeInTheDocument();
+    await secretAction.click();
+
+    // The sidebar left search mode: the secret row is rendered and active.
+    await vi.waitFor(() => {
+      const lock = page
+        .getByRole("img", { name: "Secret chat" })
+        .elements()[0];
+      // The row highlight lives on the .group wrapper around the row button.
+      const inner = lock?.closest(".group");
+      expect(inner?.className.includes("emerald-400")).toBe(true);
+    });
+    expect(secretChat).toBeTruthy();
+  });
+
   test("pending recipient Accept disables itself while the handshake runs", async () => {
     let releaseAccept;
     const gate = new Promise((resolve) => {

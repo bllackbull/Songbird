@@ -5984,6 +5984,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await loadChats({ silent: true });
       setActiveChatId(chatId);
       setMobileTab("chat");
+      exitSearchMode();
       setSecretKeysVersion((version) => version + 1);
       setProfileStartSecretError("");
       setProfileModalOpen(false);
