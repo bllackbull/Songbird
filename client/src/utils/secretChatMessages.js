@@ -152,18 +152,24 @@ const receiveSeq = (chatId, epoch, seq, sender, rowId) =>
       const key = cacheKey(chatId);
       const record = await loadSecretChatKeys(key);
       if (!record) return false;
+      // A re-read of an already accepted row (history reload after a chat switch) is not a replay.
+      // shortcut: keeps only the last 500 accepted row ids, so a reload of older rows beyond that window is treated as a replay.
+      const acceptedRowIds = Array.isArray(record.acceptedRowIds)
+        ? record.acceptedRowIds
+        : [];
+      const rowKey = rowId != null ? String(rowId) : null;
+      if (rowKey && acceptedRowIds.includes(rowKey)) return true;
       const marks = { ...(record.receivedSeqByEpoch || {}) };
       const markKey = `${epoch}:${sender ?? "peer"}`;
       const high = Number(marks[markKey]);
-      // A re-read of the row already accepted at this seq is a history reload, not a replay.
-      const isSameRow =
-        seq === high && rowId != null && marks[`${markKey}:row`] === String(rowId);
-      if (Number.isFinite(high) && seq <= high) return isSameRow;
+      if (Number.isFinite(high) && seq <= high) return false;
       marks[markKey] = seq;
-      marks[`${markKey}:row`] = rowId != null ? String(rowId) : null;
       const saved = await saveSecretChatKeys(key, {
         ...record,
         receivedSeqByEpoch: marks,
+        acceptedRowIds: rowKey
+          ? [...acceptedRowIds, rowKey].slice(-500)
+          : acceptedRowIds,
       });
       return Boolean(saved);
     } catch {

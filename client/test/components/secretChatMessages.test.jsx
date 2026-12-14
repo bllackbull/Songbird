@@ -383,6 +383,18 @@ describe("secretChatMessages", () => {
     ).resolves.toMatchObject({ body: "history row" });
   });
 
+  test("re-reading older rows after newer ones were accepted (chat switch) still returns them", async () => {
+    await seedRecord(keys);
+    const older = await encryptSecretMessage(keys.epochKey, "older row", 1);
+    const newer = await encryptSecretMessage(keys.epochKey, "newer row", 2);
+    await decryptSecretChatMessage(secretChat(), secretRow(older, "row-1"));
+    await decryptSecretChatMessage(secretChat(), secretRow(newer, "row-2"));
+
+    await expect(
+      decryptSecretChatMessage(secretChat(), secretRow(older, "row-1")),
+    ).resolves.toMatchObject({ body: "older row" });
+  });
+
   test("the same seq from a different sender is not treated as a duplicate", async () => {
     await seedRecord(keys);
     const peerEnvelope = await encryptSecretMessage(keys.epochKey, "from peer", 0);
