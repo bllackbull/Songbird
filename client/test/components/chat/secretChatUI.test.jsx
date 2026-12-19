@@ -246,7 +246,7 @@ describe("secret chat UI states and restrictions", () => {
     expect(page.getByText("Say something to start").elements().length).toBe(0);
   });
 
-  test("message edit, delete-for-me, forward and reply controls are absent", async () => {
+  test("message edit, delete-for-me and forward controls are absent (reply allowed)", async () => {
     const envelope = await encryptSecretMessage(keys.epochKey, "restricted secret text", 0);
     stubApi({
       serverMessages: [
@@ -267,7 +267,9 @@ describe("secret chat UI states and restrictions", () => {
     await expect.element(message).toBeInTheDocument();
     await message.click({ button: "right" });
     await expect.element(page.getByRole("menuitem", { name: "Copy text" })).toBeInTheDocument();
-    for (const label of ["Edit", "Delete", "Forward", "Reply"]) {
+    // Replies are allowed in secret chats (quoted body stays encrypted).
+    await expect.element(page.getByRole("menuitem", { name: "Reply" })).toBeInTheDocument();
+    for (const label of ["Edit", "Delete", "Forward"]) {
       expect(page.getByRole("menuitem", { name: label }).elements().length).toBe(0);
     }
   });
@@ -366,17 +368,66 @@ describe("secret chat UI states and restrictions", () => {
     expect(updated.epochKeys["0"]).toBeTruthy();
   });
 
-  test("active secret chat without local keys shows unavailable footer and no Accept button", async () => {
+  test("active secret chat without local keys is not shown at all", async () => {
     const activeOverrides = { secret_state: "active" };
     stubApi({ chatOverrides: activeOverrides });
-    await openSecretChat(activeOverrides);
+    await seedChatList(activeOverrides);
+    renderChatPage();
 
-    await expect
-      .element(page.getByText("Secret chat keys are not available on this device."))
-      .toBeInTheDocument();
-    expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
-    expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
+    await expect.element(page.getByText("Your chat list is empty.")).toBeInTheDocument();
+    expect(page.getByRole("button", { name: /Bob/ }).elements().length).toBe(0);
+    expect(
+      page.getByText("Secret chat keys are not available on this device.").elements().length,
+    ).toBe(0);
   });
+  test("keyless secret chat adds no unread badge/title or notification", async () => {
+    const sockets = [];
+    class MockWebSocket {
+      static OPEN = 1;
+      constructor() {
+        this.readyState = 1;
+        sockets.push(this);
+        queueMicrotask(() => this.onopen?.());
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    const notifications = [];
+    class MockNotification {
+      static permission = "granted";
+      constructor(title, options) {
+        notifications.push({ title, options });
+      }
+    }
+    vi.stubGlobal("Notification", MockNotification);
+    const hasFocusSpy = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const activeOverrides = { secret_state: "active", unread_count: 3 };
+    stubApi({ chatOverrides: activeOverrides });
+    await seedChatList(activeOverrides);
+    renderChatPage();
+
+    // Hidden from the list; its unread count must not reach title/badge.
+    await expect.element(page.getByText("Your chat list is empty.")).toBeInTheDocument();
+    await vi.waitFor(() => expect(document.title).toBe("Songbird"));
+
+    await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    const envelope = await encryptSecretMessage(keys.epochKey, "hidden text", 0);
+    sockets[0].onmessage({
+      data: JSON.stringify({
+        type: "chat_message",
+        chatId: CHAT_ID,
+        chatType: "secret_dm",
+        username: "bob",
+        body: envelope,
+        messageId: "55555555-5555-4555-8555-555555555555",
+      }),
+    });
+    expect(notifications.length).toBe(0);
+    expect(document.title).toBe("Songbird");
+    hasFocusSpy.mockRestore();
+  });
+
   test("deleting a secret chat destroys it on the server before wiping local keys", async () => {
     const calls = [];
     const fetchMock = vi.fn(async (_url, _options = {}) => {

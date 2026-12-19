@@ -1727,27 +1727,6 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     };
   }, []);
 
-  useEffect(() => {
-    const totalUnreadCount = chats.reduce(
-      (sum, chat) =>
-        sum + (chat?._muted ? 0 : Number(chat?.unread_count || 0)),
-      0,
-    );
-    const totalUnread = totalUnreadCount > 0 ? formatCompactCount(totalUnreadCount) : 0;
-
-    document.title =
-      totalUnreadCount > 0
-        ? `Songbird | ${totalUnread} new message${totalUnreadCount === 1 ? "" : "s"}`
-        : "Songbird";
-    if (navigator?.setAppBadge) {
-      if (totalUnreadCount > 0) {
-        navigator.setAppBadge(totalUnreadCount).catch(() => null);
-      } else if (navigator.clearAppBadge) {
-        navigator.clearAppBadge().catch(() => null);
-      }
-    }
-  }, [chats]);
-
   const getNetworkBackoffMultiplier = () => {
     if (typeof navigator === "undefined") return 1;
     const connection =
@@ -1954,6 +1933,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const {
     activeId,
     visibleChats,
+    availableChats,
     activeChat,
     activeMembers,
     isActiveGroupChat,
@@ -1977,6 +1957,29 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     activeChatTypeRef,
     activePeer,
   });
+
+  // Unread aggregates exclude chats hidden on this device (keyless secret
+  // chats), so they leak neither a count nor a title/badge bump.
+  useEffect(() => {
+    const totalUnreadCount = availableChats.reduce(
+      (sum, chat) =>
+        sum + (chat?._muted ? 0 : Number(chat?.unread_count || 0)),
+      0,
+    );
+    const totalUnread = totalUnreadCount > 0 ? formatCompactCount(totalUnreadCount) : 0;
+
+    document.title =
+      totalUnreadCount > 0
+        ? `Songbird | ${totalUnread} new message${totalUnreadCount === 1 ? "" : "s"}`
+        : "Songbird";
+    if (navigator?.setAppBadge) {
+      if (totalUnreadCount > 0) {
+        navigator.setAppBadge(totalUnreadCount).catch(() => null);
+      } else if (navigator.clearAppBadge) {
+        navigator.clearAppBadge().catch(() => null);
+      }
+    }
+  }, [availableChats]);
 
   // Secret chats are pending until the recipient accepts. The local key record
   // is the only device-bound signal available: the initiator stores one with a
@@ -2073,21 +2076,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     activeSecretKeys.record,
     handleSecretChatActivated,
   ]);
-  const serverSecretState = activeChat?.secret_state || null;
-  const isInitiatorUser = Boolean(
-    activeChat?.created_by_user_id &&
-      user?.id &&
-      String(activeChat.created_by_user_id) === String(user.id),
-  );
   const secretChatState = secretKeysReady
     ? activeSecretKeys.record
       ? activeSecretKeys.record.peerPublicKeyBase64
         ? "active"
         : "pending-initiator"
-      : serverSecretState === "active" ||
-          (serverSecretState === "pending" && isInitiatorUser)
-        ? "unavailable"
-        : "pending-recipient"
+      : "pending-recipient"
     : null;
 
   const activeHeaderAvatarIcon = isActiveSavedChat ? (
@@ -3979,6 +3973,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (pageFocused) return;
       const chat = chats.find((conv) => String(conv.id) === payloadChatId);
       if (chat?._muted) return;
+      // Keyless secret chats are hidden on this device: no notification either.
+      if (
+        isSecretChatType(chat?.type || payload?.chatType) &&
+        !availableChats.some((conv) => String(conv.id) === payloadChatId)
+      ) {
+        return;
+      }
       let title = "New message";
       if (chat) {
         if (chat.type === "dm") {

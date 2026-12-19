@@ -11,7 +11,6 @@ import {
   Copy,
   Ghost,
   LoaderCircle,
-  Lock,
   Phone,
   Video,
 } from "../../icons/lucide.js";
@@ -172,8 +171,7 @@ export default function ChatWindowPanel({
   const isPendingSecretChat =
     isSecretChat &&
     (secretChatState === "pending-initiator" ||
-      secretChatState === "pending-recipient" ||
-      secretChatState === "unavailable");
+      secretChatState === "pending-recipient");
   const showSecretChatFooter = Boolean(activeChatId && isPendingSecretChat);
   const canShowComposer =
     showComposer && (!isSecretChat || secretChatState === "active");
@@ -1635,11 +1633,6 @@ export default function ChatWindowPanel({
               {secretChatState === "pending-initiator" ? (
                 <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-200">
                   Waiting for the other end…
-                </p>
-              ) : secretChatState === "unavailable" ? (
-                <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  <Lock size={16} />
-                  Secret chat keys are not available on this device.
                 </p>
               ) : (
                 <div className={`flex flex-col items-center gap-2`}>
