@@ -166,22 +166,19 @@ export function useAppContextMenu({
                   onSelect: () => onForwardMessage?.(message),
                 },
               ]),
-          ...(isSecretChat
-            ? []
-            : [
-                {
-                  id: "delete",
-                  label: "Delete",
-                  icon: Trash,
-                  danger: true,
-                  onSelect: () =>
-                    onDeleteMessage?.(message, {
-                      allowDeleteForEveryone: Boolean(
-                        canDeleteMessageForEveryone?.(message),
-                      ),
-                    }),
-                },
-              ]),
+          {
+            id: "delete",
+            label: "Delete",
+            icon: Trash,
+            danger: true,
+            onSelect: () =>
+              onDeleteMessage?.(message, {
+                allowDeleteForEveryone: Boolean(
+                  // Secret chats: delete is always for everyone (both sides).
+                  isSecretChat || canDeleteMessageForEveryone?.(message),
+                ),
+              }),
+          },
         );
       }
 

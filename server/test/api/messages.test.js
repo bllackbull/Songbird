@@ -458,6 +458,66 @@ describe("POST /api/messages/delete", () => {
     expect(res.body.scope).toBe("everyone");
   });
 
+  function makeSecretDeleteApp(messageOverride = {}) {
+    const hash = bcrypt.hashSync("secret123", 4);
+    const userStore = makeUserStore([
+      {
+        id: ALICE_ID,
+        username: "alice",
+        password_hash: hash,
+        nickname: null,
+        avatar_url: null,
+        color: "#10b981",
+        status: "online",
+        role: "user",
+        banned: false,
+      },
+    ]);
+    const message = { id: MSG_ID, chat_id: CHAT_ID, user_id: OTHER_USER_ID, ...messageOverride };
+    return makeApp({
+      userStore,
+      deps: {
+        isMember: () => true,
+        findChatById: () => ({ id: CHAT_ID, type: "secret_dm", name: null }),
+        findMessageById: () => message,
+        getChatMemberRole: () => "member",
+        hideMessageForUser: () => {},
+        hideMessageForEveryone: () => {},
+      },
+    });
+  }
+
+  test("secret chat: any member can delete any message for everyone", async () => {
+    const { app } = makeSecretDeleteApp();
+    const cookie = (
+      await request(app)
+        .post("/api/login")
+        .send({ username: "alice", password: "secret123" })
+    ).headers["set-cookie"];
+    const res = await request(app)
+      .post("/api/messages/delete")
+      .set("Cookie", cookie)
+      .send({ chatId: CHAT_ID, username: "alice", messageId: MSG_ID, scope: "everyone" });
+    expect(res.status).toBe(200);
+    expect(res.body.scope).toBe("everyone");
+  });
+
+  test("secret chat: delete for self is rejected", async () => {
+    const { app } = makeSecretDeleteApp();
+    const cookie = (
+      await request(app)
+        .post("/api/login")
+        .send({ username: "alice", password: "secret123" })
+    ).headers["set-cookie"];
+    for (const body of [{ scope: "self" }, {}]) {
+      const res = await request(app)
+        .post("/api/messages/delete")
+        .set("Cookie", cookie)
+        .send({ chatId: CHAT_ID, username: "alice", messageId: MSG_ID, ...body });
+      expect(res.status).toBe(400);
+    }
+  });
+
   test("returns 403 when non-author tries to delete for everyone", async () => {
     const hash = bcrypt.hashSync("secret123", 4);
     const userStore = makeUserStore([

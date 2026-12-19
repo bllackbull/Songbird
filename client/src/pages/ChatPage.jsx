@@ -3309,6 +3309,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   const canDeleteMessageForEveryone = useCallback(
     (message) => {
+      if (isActiveSecretChat) return true;
       if (String(activeChat?.type || "").toLowerCase() === "saved") return false;
       if (isActiveChannelChat && !canCurrentUserEditGroup) return false;
       const messageAuthor = String(message?.username || "").toLowerCase();
@@ -3317,7 +3318,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (messageAuthor === currentUsername) return true;
       return canCurrentUserEditGroup;
     },
-    [activeChat?.type, canCurrentUserEditGroup, isActiveChannelChat, user?.username],
+    [activeChat?.type, canCurrentUserEditGroup, isActiveChannelChat, isActiveSecretChat, user?.username],
   );
 
   const canEditMessageFromContext = useCallback(
@@ -7691,6 +7692,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             allowDeleteForEveryone={canDeleteMessageForEveryone(
               pendingDeleteMessage,
             )}
+            forceDeleteForEveryone={isActiveSecretChat}
             isOffline={isOffline}
             sseConnected={sseConnected}
             onClose={() => {

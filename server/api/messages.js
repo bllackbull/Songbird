@@ -1903,32 +1903,37 @@ function registerMessageRoutes(app, deps) {
 
     const rawDeleteChat = findChatById(chatId);
     const deleteChat = rawDeleteChat && typeof rawDeleteChat.then === "function" ? await rawDeleteChat : rawDeleteChat;
-    if (deleteChat && isSecretChat(deleteChat)) {
-      return res.status(400).json({
-        error: "Messages in secret chats cannot be deleted individually. Delete the chat instead.",
-      });
-    }
+    const isSecret = Boolean(deleteChat && isSecretChat(deleteChat));
 
     const deleteScope = String(scope || "").toLowerCase() === "everyone"
       ? "everyone"
       : "self";
+
+    // Secret chats have no delete-for-me: any member may only delete for everyone.
+    if (isSecret && deleteScope !== "everyone") {
+      return res.status(400).json({
+        error: "Messages in secret chats can only be deleted for everyone.",
+      });
+    }
 
     if (deleteScope === "everyone") {
       const chat = deleteChat;
       if (!chat) {
         return res.status(404).json({ error: "Chat not found." });
       }
-      const rawRole = getChatMemberRole(chatId, user.id);
-      const role = String(rawRole && typeof rawRole.then === "function" ? await rawRole : rawRole).toLowerCase();
-      const rawCanPost = canUserPostInChat(chatId, user.id, chat);
-      const canPost = rawCanPost && typeof rawCanPost.then === "function" ? await rawCanPost : rawCanPost;
-      const canDeleteForEveryone =
-        canPost &&
-        (message.user_id === user.id || role === "owner");
-      if (!canDeleteForEveryone) {
-        return res.status(403).json({
-          error: "You cannot delete this message for everyone.",
-        });
+      if (!isSecret) {
+        const rawRole = getChatMemberRole(chatId, user.id);
+        const role = String(rawRole && typeof rawRole.then === "function" ? await rawRole : rawRole).toLowerCase();
+        const rawCanPost = canUserPostInChat(chatId, user.id, chat);
+        const canPost = rawCanPost && typeof rawCanPost.then === "function" ? await rawCanPost : rawCanPost;
+        const canDeleteForEveryone =
+          canPost &&
+          (message.user_id === user.id || role === "owner");
+        if (!canDeleteForEveryone) {
+          return res.status(403).json({
+            error: "You cannot delete this message for everyone.",
+          });
+        }
       }
       const h = hideMessageForEveryone(message.id);
       if (h && typeof h.then === "function") await h;
