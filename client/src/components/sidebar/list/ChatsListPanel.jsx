@@ -557,7 +557,7 @@ export default function ChatsListPanel({
             : null;
           const isDeletedDm = isDmType && !other;
           const showOnlineBadge =
-            conv.type === "dm" &&
+            isDmType &&
             !isDeletedDm &&
             String(other?.status || "").toLowerCase() === "online";
           const isChannel = conv.type === "channel";
@@ -669,13 +669,13 @@ export default function ChatsListPanel({
                         {name}
                       </span>
                     </Tooltip>
-                    {conv.type === "dm" && !isDeletedDm && other && Boolean(other.user_verified) ? (
+                    {isDmType && !isDeletedDm && other && Boolean(other.user_verified) ? (
                       <VerifiedBadge size={16} />
                     ) : null}
-                    {conv.type === "dm" && !isDeletedDm && other ? (
+                    {isDmType && !isDeletedDm && other ? (
                       <UserRoleBadge role={other.user_role} size={16} />
                     ) : null}
-                    {conv.type !== "dm" && Boolean(conv.verified) ? (
+                    {!isDmType && Boolean(conv.verified) ? (
                       <VerifiedBadge size={16} />
                     ) : null}
                     {conv._muted ? (

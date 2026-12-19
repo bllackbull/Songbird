@@ -591,6 +591,108 @@ describe("secret chat UI states and restrictions", () => {
     expect(secretChat).toBeTruthy();
   });
 
+  test("secret chat row shows the online dot for an online peer", async () => {
+    const members = [
+      { ...ME, role: "member" },
+      { ...PEER, role: "member", status: "online" },
+    ];
+    stubApi({ chatOverrides: { members } });
+    await seedRecord(keys);
+    await seedChatList({ members });
+    renderChatPage();
+
+    await expect.element(page.getByText("Bob")).toBeInTheDocument();
+    expect(page.getByRole("img", { name: "online" }).elements().length).toBe(1);
+  });
+
+  test("secret chat profile actions are centered in a 2-column row", async () => {
+    render(
+      <ChatProfileModal
+        open
+        chat={buildSecretChat()}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        onOpenChat={vi.fn()}
+        onToggleMute={vi.fn()}
+        onStartVoiceCall={vi.fn()}
+        onStartVideoCall={vi.fn()}
+        keyPicture={KEY_PICTURE}
+      />,
+    );
+
+    const chatButton = page.getByRole("button", { name: /^chat$/i });
+    await expect.element(chatButton).toBeInTheDocument();
+    const containerClass = chatButton.elements()[0].parentElement.className;
+    expect(containerClass).toContain("grid-cols-2");
+    expect(containerClass).not.toContain("grid-cols-4");
+  });
+
+  test("normal DM profile keeps all five actions in one row on a phone viewport", async () => {
+    await page.viewport(375, 700);
+    render(
+      <ChatProfileModal
+        open
+        chat={{ id: "dm-1", type: "dm" }}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        onOpenChat={vi.fn()}
+        onToggleMute={vi.fn()}
+        onStartVoiceCall={vi.fn()}
+        onStartVideoCall={vi.fn()}
+        onStartSecretChat={vi.fn()}
+      />,
+    );
+
+    const labels = ["Chat", "Voice call", "Video call", "Mute", "Secret chat"];
+    const tops = [];
+    for (const label of labels) {
+      const button = page.getByRole("button", { name: label, exact: true });
+      await expect.element(button).toBeInTheDocument();
+      tops.push(Math.round(button.elements()[0].getBoundingClientRect().top));
+    }
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test("Chat button in a secret chat profile reopens the secret chat, not the normal DM", async () => {
+    const dmChat = {
+      id: "22222222-2222-4222-8222-222222222229",
+      type: "dm",
+      members: [
+        { ...ME, role: "member" },
+        { ...PEER, role: "member", status: "online" },
+      ],
+      last_message: "",
+      last_time: "2026-12-13T10:00:00.000Z",
+      last_message_files: [],
+      unread_count: 0,
+      muted: 0,
+    };
+    const api = stubApi();
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+        return jsonRes({ chats: [buildSecretChat(), dmChat] });
+      }
+      return api.defaultRoute(url);
+    });
+    await seedRecord(keys);
+    await openSecretChat();
+
+    // Open the secret chat's profile from the header, then click Chat.
+    await page.getByRole("button", { name: "Bob", exact: true }).last().click();
+    await page.getByRole("button", { name: /^chat$/i }).click();
+
+    await vi.waitFor(() => {
+      expect(window.sessionStorage.getItem(OPEN_CHAT_ID_KEY)).toBe(CHAT_ID);
+    });
+    // Profile modal closed and we are back in the (secret) chat view.
+    await vi.waitFor(() => {
+      expect(page.getByRole("dialog").elements().length).toBe(0);
+    });
+  });
+
   test("pending recipient Accept disables itself while the handshake runs", async () => {
     let releaseAccept;
     const gate = new Promise((resolve) => {

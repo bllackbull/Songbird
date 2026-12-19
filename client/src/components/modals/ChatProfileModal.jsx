@@ -328,6 +328,25 @@ export default function ChatProfileModal({
   const callSupported = isCallSupported();
   // Secret chats are text-only: no voice/video call buttons.
   const showCallButtons = !isSecretChat;
+  const showVoiceCallButton =
+    !isGroup && !isChannel && showCallButtons && Boolean(onStartVoiceCall);
+  const showVideoCallButton =
+    !isGroup && !isChannel && showCallButtons && Boolean(onStartVideoCall);
+  // Column count must match the buttons actually rendered (secret chats hide
+  // calls, so a fixed 4-col grid left their 2 buttons stranded on the left).
+  const profileActionCount =
+    2 +
+    (showVoiceCallButton ? 1 : 0) +
+    (showVideoCallButton ? 1 : 0) +
+    (showSecretChatAction ? 1 : 0) +
+    (isGroup || isChannel ? 1 : 0);
+  const profileActionsClass =
+    {
+      2: "mx-auto grid w-full max-w-[18rem] grid-cols-2 gap-2",
+      3: "grid grid-cols-3 gap-2",
+      4: "grid grid-cols-4 gap-2",
+      5: "grid grid-cols-5 gap-2",
+    }[profileActionCount] || "grid grid-cols-3 gap-2";
   const isCallDisabled = isDeletedTarget || !callSupported || isInCall;
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
   const isVideoCallDisabled = isCallDisabled || callsDisabled || videoCallsDisabled;
@@ -496,19 +515,7 @@ export default function ChatProfileModal({
             </button>
           </div>
         ) : !isReadOnly && !isSelfProfile && !isSaved ? (
-          <div
-            className={`mt-4 ${
-              isGroup || isChannel
-                ? "grid grid-cols-3 gap-2"
-                : showSecretChatAction
-                  ? onStartVoiceCall || onStartVideoCall
-                    ? "grid grid-cols-2 gap-2 sm:grid-cols-5"
-                    : "mx-auto grid w-full max-w-[24rem] grid-cols-2 gap-2 sm:max-w-none sm:grid-cols-3"
-                  : onStartVoiceCall || onStartVideoCall
-                    ? "grid grid-cols-4 gap-2"
-                    : "mx-auto grid w-full max-w-[18rem] grid-cols-2 gap-2"
-            }`}
-          >
+          <div className={`mt-4 ${profileActionsClass}`}>
             <button
               type="button"
               onClick={onOpenChat}

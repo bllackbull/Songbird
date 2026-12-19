@@ -6409,6 +6409,22 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         closeProfileModal();
         return;
       }
+      // In a secret chat the profile's Chat button reopens that secret chat,
+      // not the normal DM with the same user.
+      if (isSecretChatType(activeChat?.type)) {
+        const targetLower = String(targetForChat.username).toLowerCase();
+        const inActiveChat = (activeChat.members || []).some(
+          (member) => String(member?.username || "").toLowerCase() === targetLower,
+        );
+        if (inActiveChat && activeChatId) {
+          window.sessionStorage.setItem(OPEN_CHAT_ID_KEY, String(activeChatId));
+          setActiveChatId(activeChatId);
+          setActivePeer(null);
+          setMobileTab("chat");
+          closeProfileModal();
+          return;
+        }
+      }
       void openOrCreateDmFromMember(targetForChat);
       return;
     }
@@ -7799,7 +7815,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             chat={
               mentionProfileChat ||
               ((mentionProfileUser || profileModalMember)
-                ? { ...(activeChat || {}), type: "dm" }
+                ? {
+                    ...(activeChat || {}),
+                    type: isSecretChatType(activeChat?.type) ? "secret_dm" : "dm",
+                  }
                 : activeChat)
             }
             targetUser={profileTargetUser}
