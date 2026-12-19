@@ -3,6 +3,7 @@
 // never serialized to JSON or sent to the server.
 import {
   CACHE_STORES,
+  idbClearStore,
   idbGetAllKeys,
 } from "./cacheDb.js";
 import {
@@ -20,6 +21,10 @@ export const loadSecretChatKeys = (chatId) =>
 export const deleteSecretChatKeys = async (chatId) => {
   await deleteIdbCache(CACHE_STORES.secretChatKeys, String(chatId));
 };
+
+// Local-only wipe (logout): drops every key record on this device.
+export const clearAllSecretChatKeys = () =>
+  idbClearStore(CACHE_STORES.secretChatKeys);
 
 export const listSecretChatKeyIds = async () => {
   // idbGetAllKeys resolves null when IndexedDB is unavailable; the contract is string[].

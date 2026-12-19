@@ -144,6 +144,7 @@ import {
   acceptSecretChatHandshake as runSecretChatHandshake,
 } from "../utils/secretChatHandshake.js";
 import {
+  clearAllSecretChatKeys,
   deleteSecretChatKeys,
   loadSecretChatKeys,
   saveSecretChatKeys,
@@ -6195,7 +6196,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    // Local-only: wipe this device's secret keys before the session ends.
+    await clearAllSecretChatKeys().catch(() => {});
     logout().catch(() => null);
     setUser(null);
     setMobileTab("chats");

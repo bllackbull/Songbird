@@ -289,6 +289,24 @@ describe("secret chat UI states and restrictions", () => {
     });
   });
 
+  test("logout wipes local secret keys without destroying the chat on the server", async () => {
+    const api = stubApi();
+    await seedRecord(keys);
+    await showChatList();
+    await page.viewport(1280, 800);
+
+    await page.getByRole("button", { name: "User menu" }).first().click();
+    await page.getByRole("menuitem", { name: "Log out" }).click();
+
+    await vi.waitFor(async () => {
+      expect(await loadSecretChatKeys(CHAT_ID)).toBeNull();
+    });
+    const urls = api.fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes("/api/logout"))).toBe(true);
+    expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/destroy`))).toBe(false);
+    await page.viewport(375, 700);
+  });
+
   test("chat profile shows the stored key picture", async () => {
     stubApi();
     await seedRecord(keys, { keyPicture: KEY_PICTURE });

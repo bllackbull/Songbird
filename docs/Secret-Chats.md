@@ -29,7 +29,7 @@ Secret chats use a dedicated `secret_dm` chat type with client-side encryption b
 
 ## Privacy, Previews & Restrictions
 
-- **Device-bound (no multi-device sync):** Secret chats belong strictly to the browser profile where they were created or accepted. Clearing browser site data permanently loses access to those chats on that device. On devices without the local keys, the secret chat is not shown at all.
+- **Device-bound (no multi-device sync):** Secret chats belong strictly to the browser profile where they were created or accepted. Clearing browser site data permanently loses access to those chats on that device. Logging out also wipes this device's local secret-chat keys, so logging back in does not restore access. On devices without the local keys, the secret chat is not shown at all.
 - **Text only:** File, media, and voice uploads, message editing, delete-for-me, and forwarding are disabled in the UI and rejected by the server. Replies are allowed, but the quoted message is shown as "Encrypted Message" and is never decrypted in the reply chip.
 - **Notifications & Caches:** Desktop notifications use the sender's nickname/username as the title and always show a generic `"New message"` body, regardless of message-preview settings. Sidebar previews display `"Encrypted message"` and never reveal plaintext. Decrypted plaintext is never written to the client message cache, and internal control envelopes (such as re-key announcements) are never rendered as chat messages.
 - **Metadata & Scope:** The server still observes metadata (participants, timestamps, and message sizes). End-to-end encryption for voice/video calls and post-quantum key exchange are not part of protocol v1.
