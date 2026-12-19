@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import ContextMenuSurface from "../context-menu/ContextMenuSurface.jsx";
 import {
@@ -332,21 +332,39 @@ export default function ChatProfileModal({
     !isGroup && !isChannel && showCallButtons && Boolean(onStartVoiceCall);
   const showVideoCallButton =
     !isGroup && !isChannel && showCallButtons && Boolean(onStartVideoCall);
-  // Column count must match the buttons actually rendered (secret chats hide
-  // calls, so a fixed 4-col grid left their 2 buttons stranded on the left).
   const profileActionCount =
     2 +
     (showVoiceCallButton ? 1 : 0) +
     (showVideoCallButton ? 1 : 0) +
     (showSecretChatAction ? 1 : 0) +
     (isGroup || isChannel ? 1 : 0);
-  const profileActionsClass =
-    {
-      2: "mx-auto grid w-full max-w-[18rem] grid-cols-2 gap-2",
-      3: "grid grid-cols-3 gap-2",
-      4: "grid grid-cols-4 gap-2",
-      5: "grid grid-cols-5 gap-2",
-    }[profileActionCount] || "grid grid-cols-3 gap-2";
+  // Buttons are equal squares capped at 88px; measured in JS (ResizeObserver)
+  // so sizing never depends on container-query support. When the row doesn't
+  // fit they shrink together (font/icon scale with --btn-font), never wrapping.
+  const actionsRef = useRef(null);
+  const [actionButtonSize, setActionButtonSize] = useState(88);
+  const layoutActionCount = showJoinAction ? 1 : profileActionCount;
+  useLayoutEffect(() => {
+    const el = actionsRef.current;
+    if (!el) return undefined;
+    const update = () => {
+      const width = el.clientWidth;
+      if (width > 0) {
+        setActionButtonSize(
+          Math.min(88, (width - (layoutActionCount - 1) * 8) / layoutActionCount),
+        );
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [layoutActionCount, open]);
+  const profileActionsStyle = {
+    "--btn": `${actionButtonSize}px`,
+    "--btn-font": `${actionButtonSize * 0.136}px`,
+  };
+  const actionIconSize = Math.max(12, Math.round(actionButtonSize * 0.27));
   const isCallDisabled = isDeletedTarget || !callSupported || isInCall;
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
   const isVideoCallDisabled = isCallDisabled || callsDisabled || videoCallsDisabled;
@@ -502,29 +520,37 @@ export default function ChatProfileModal({
         </div>
 
         {showJoinAction ? (
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div
+            ref={actionsRef}
+            className="mt-4 flex flex-nowrap items-start justify-center gap-2"
+            style={profileActionsStyle}
+          >
             <button
               type="button"
               onClick={onJoinChat}
-              className="group col-start-2 rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
+              className="group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
             >
-              <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                <LogIn size={24} className="icon-anim-bob" />
+              <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                <LogIn size={actionIconSize} className="icon-anim-bob" />
               </div>
-              <p className="mt-1 text-xs font-semibold">Join</p>
+              <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Join</p>
             </button>
           </div>
         ) : !isReadOnly && !isSelfProfile && !isSaved ? (
-          <div className={`mt-4 ${profileActionsClass}`}>
+          <div
+            ref={actionsRef}
+            className="mt-4 flex flex-nowrap items-start justify-center gap-2"
+            style={profileActionsStyle}
+          >
             <button
               type="button"
               onClick={onOpenChat}
-              className="group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
+              className="group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
             >
-              <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                <Chat size={24} className="icon-anim-bob" />
+              <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                <Chat size={actionIconSize} className="icon-anim-bob" />
               </div>
-              <p className="mt-1 text-xs font-semibold">Chat</p>
+              <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Chat</p>
             </button>
             {!isGroup && !isChannel && showCallButtons && onStartVoiceCall ? (
               <button
@@ -549,17 +575,17 @@ export default function ChatProfileModal({
                         onStartVoiceCall(targetUser);
                       }
                 }
-                className={`group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 ${
+                className={`group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 ${
                   isVoiceCallDisabled
                     ? "opacity-40 cursor-not-allowed"
                     : "hover:border-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 cursor-pointer"
                 }`}
                 aria-label="Voice call"
               >
-                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                  <Phone size={24} className={isVoiceCallDisabled ? "" : "icon-anim-pop"} />
+                <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                  <Phone size={actionIconSize} className={isVoiceCallDisabled ? "" : "icon-anim-pop"} />
                 </div>
-                <p className="mt-1 text-xs font-semibold">Call</p>
+                <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Call</p>
               </button>
             ) : null}
             {!isGroup && !isChannel && showCallButtons && onStartVideoCall ? (
@@ -585,32 +611,32 @@ export default function ChatProfileModal({
                         onStartVideoCall(targetUser);
                       }
                 }
-                className={`group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 ${
+                className={`group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 ${
                   isVideoCallDisabled
                     ? "opacity-40 cursor-not-allowed"
                     : "hover:border-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 cursor-pointer"
                 }`}
                 aria-label="Video call"
               >
-                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                  <Video size={24} className={isVideoCallDisabled ? "" : "icon-anim-pop"} />
+                <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                  <Video size={actionIconSize} className={isVideoCallDisabled ? "" : "icon-anim-pop"} />
                 </div>
-                <p className="mt-1 text-xs font-semibold">Video</p>
+                <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Video</p>
               </button>
             ) : null}
             <button
               type="button"
               onClick={onToggleMute}
-              className="group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
+              className="group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
             >
-              <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
+              <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
                 {muted ? (
-                  <Volume2 size={24} className="icon-anim-sway" />
+                  <Volume2 size={actionIconSize} className="icon-anim-sway" />
                 ) : (
-                  <VolumeX size={24} className="icon-anim-sway" />
+                  <VolumeX size={actionIconSize} className="icon-anim-sway" />
                 )}
               </div>
-              <p className="mt-1 text-xs font-semibold">
+              <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">
                 {muted ? "Unmute" : "Mute"}
               </p>
             </button>
@@ -618,25 +644,25 @@ export default function ChatProfileModal({
               <button
                 type="button"
                 onClick={() => onStartSecretChat(targetUser.username)}
-                className="group rounded-2xl border border-emerald-200 bg-white px-2 py-3 text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
+                className="group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
                 aria-label="Secret chat"
               >
-                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                  <Lock size={24} className="icon-anim-bob" />
+                <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                  <Lock size={actionIconSize} className="icon-anim-bob" />
                 </div>
-                <p className="mt-1 text-xs font-semibold">Secret chat</p>
+                <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Secret chat</p>
               </button>
             ) : null}
             {isGroup || isChannel ? (
               <button
                 type="button"
                 onClick={onLeaveGroup}
-                className="group rounded-2xl border border-rose-200 bg-rose-50 px-2 py-3 text-rose-600 transition hover:border-rose-300 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-900/30 dark:text-rose-200 dark:hover:bg-rose-900/45 cursor-pointer"
+                className="group rounded-2xl border border-rose-200 bg-rose-50 flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-rose-600 transition hover:border-rose-300 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-900/30 dark:text-rose-200 dark:hover:bg-rose-900/45 cursor-pointer"
               >
-                <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-full">
-                  <LogOut size={24} className="icon-anim-slide" />
+                <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
+                  <LogOut size={actionIconSize} className="icon-anim-slide" />
                 </div>
-                <p className="mt-1 text-xs font-semibold">Leave</p>
+                <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Leave</p>
               </button>
             ) : null}
           </div>

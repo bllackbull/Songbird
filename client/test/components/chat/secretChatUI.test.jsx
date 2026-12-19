@@ -605,7 +605,7 @@ describe("secret chat UI states and restrictions", () => {
     expect(page.getByRole("img", { name: "online" }).elements().length).toBe(1);
   });
 
-  test("secret chat profile actions are centered in a 2-column row", async () => {
+  test("secret chat profile actions are same-size squares", async () => {
     render(
       <ChatProfileModal
         open
@@ -621,14 +621,19 @@ describe("secret chat UI states and restrictions", () => {
       />,
     );
 
-    const chatButton = page.getByRole("button", { name: /^chat$/i });
-    await expect.element(chatButton).toBeInTheDocument();
-    const containerClass = chatButton.elements()[0].parentElement.className;
-    expect(containerClass).toContain("grid-cols-2");
-    expect(containerClass).not.toContain("grid-cols-4");
+    const sizes = [];
+    for (const label of ["Chat", "Mute"]) {
+      const button = page.getByRole("button", { name: label, exact: true });
+      await expect.element(button).toBeInTheDocument();
+      const rect = button.elements()[0].getBoundingClientRect();
+      sizes.push([Math.round(rect.width), Math.round(rect.height)]);
+    }
+    expect(sizes[0]).toEqual(sizes[1]);
+    expect(sizes[0][0]).toBe(sizes[0][1]); // square
+    expect(sizes[0][0]).toBe(88);
   });
 
-  test("normal DM profile keeps all five actions in one row on a phone viewport", async () => {
+  test("normal DM profile actions stay in one row of equal squares on a phone viewport", async () => {
     await page.viewport(375, 700);
     render(
       <ChatProfileModal
@@ -646,13 +651,23 @@ describe("secret chat UI states and restrictions", () => {
     );
 
     const labels = ["Chat", "Voice call", "Video call", "Mute", "Secret chat"];
+    const sizes = [];
     const tops = [];
     for (const label of labels) {
       const button = page.getByRole("button", { name: label, exact: true });
       await expect.element(button).toBeInTheDocument();
-      tops.push(Math.round(button.elements()[0].getBoundingClientRect().top));
+      const rect = button.elements()[0].getBoundingClientRect();
+      sizes.push([Math.round(rect.width), Math.round(rect.height)]);
+      tops.push(Math.round(rect.top));
     }
-    expect(new Set(tops).size).toBe(1);
+    expect(new Set(tops).size).toBe(1); // never wraps to a second row
+    for (const size of sizes) {
+      expect(size).toEqual(sizes[0]);
+      expect(Math.abs(size[0] - size[1])).toBeLessThanOrEqual(1); // square
+      // Shrunk to fit 5 across the 375px phone modal (~52px), below the 88px cap.
+      expect(size[0]).toBeGreaterThanOrEqual(48);
+      expect(size[0]).toBeLessThan(88);
+    }
   });
 
   test("Chat button in a secret chat profile reopens the secret chat, not the normal DM", async () => {
