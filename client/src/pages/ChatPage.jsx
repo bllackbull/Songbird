@@ -138,6 +138,7 @@ import {
   createSecretChat,
   acceptSecretChat,
   destroySecretChat,
+  abandonSecretChat,
 } from "../api/chatApi.js";
 import {
   startSecretChat as startSecretChatHandshake,
@@ -146,6 +147,7 @@ import {
 import {
   clearAllSecretChatKeys,
   deleteSecretChatKeys,
+  listSecretChatKeyIds,
   loadSecretChatKeys,
   saveSecretChatKeys,
 } from "../utils/secretChatKeys.js";
@@ -2078,11 +2080,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     handleSecretChatActivated,
   ]);
   const secretChatState = secretKeysReady
-    ? activeSecretKeys.record
-      ? activeSecretKeys.record.peerPublicKeyBase64
-        ? "active"
-        : "pending-initiator"
-      : "pending-recipient"
+    ? activeChat?.secret_state === "discarded"
+      ? "discarded"
+      : activeSecretKeys.record
+        ? activeSecretKeys.record.peerPublicKeyBase64
+          ? "active"
+          : "pending-initiator"
+        : "pending-recipient"
     : null;
 
   const activeHeaderAvatarIcon = isActiveSavedChat ? (
@@ -4148,6 +4152,8 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     onSecretChatState: (payload) => {
       if (String(payload?.state || "") === "active") {
         void handleSecretChatActivated(payload).catch(() => null);
+      } else if (String(payload?.state || "") === "discarded") {
+        void loadChatsRef.current?.();
       }
     },
     onSessionRevoked: () => {
@@ -6197,7 +6203,14 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   }
 
   async function handleLogout() {
-    // Local-only: wipe this device's secret keys before the session ends.
+    // Tell the server this device is abandoning its secret chats (only the
+    // ones whose keys live here), then wipe those keys locally. The peer's
+    // history stays readable but the chat becomes discarded for both sides;
+    // no server destroy — stale rows go away when a member deletes the chat.
+    const secretChatIds = await listSecretChatKeyIds().catch(() => []);
+    await Promise.all(
+      secretChatIds.map((id) => abandonSecretChat(id).catch(() => {})),
+    );
     await clearAllSecretChatKeys().catch(() => {});
     logout().catch(() => null);
     setUser(null);
@@ -7508,6 +7521,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         isSecretChat={isActiveSecretChat}
         secretChatState={secretChatState}
         onAcceptSecretChat={() => handleAcceptSecretChat(activeChatId)}
+        onDeleteSecretChat={() => requestDeleteChats([activeChatId])}
         secretChatError={secretChatError}
         acceptInFlight={acceptInFlight}
         isChannelMuted={activeChatMuted}

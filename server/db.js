@@ -979,6 +979,18 @@ export async function acceptSecretChat(chatId, responderPublicKey) {
   );
 }
 
+// One side lost its keys (e.g. logout wiped them): the chat can no longer be
+// used by either device, but its history stays until a member deletes it,
+// which removes the stale server rows via deleteChatById.
+export async function discardSecretChat(chatId) {
+  return run(
+    dbKnex("chats")
+      .where({ id: chatId, type: SECRET_CHAT_TYPE })
+      .whereIn("secret_state", ["pending", "active"])
+      .update({ secret_state: "discarded" }),
+  );
+}
+
 function toSecretChatHandshake(row) {
   if (!row) return null;
   return {

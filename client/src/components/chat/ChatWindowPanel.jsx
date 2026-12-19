@@ -133,6 +133,7 @@ export default function ChatWindowPanel({
   isSecretChat = false,
   secretChatState = null,
   onAcceptSecretChat,
+  onDeleteSecretChat,
   secretChatError = "",
   acceptInFlight = false,
 }) {
@@ -172,7 +173,10 @@ export default function ChatWindowPanel({
     isSecretChat &&
     (secretChatState === "pending-initiator" ||
       secretChatState === "pending-recipient");
-  const showSecretChatFooter = Boolean(activeChatId && isPendingSecretChat);
+  const isDiscardedSecretChat = isSecretChat && secretChatState === "discarded";
+  const showSecretChatFooter = Boolean(
+    activeChatId && (isPendingSecretChat || isDiscardedSecretChat),
+  );
   const canShowComposer =
     showComposer && (!isSecretChat || secretChatState === "active");
   const canOpenHeaderProfile =
@@ -1630,7 +1634,15 @@ export default function ChatWindowPanel({
         >
           {showSecretChatFooter ? (
             <div className="flex flex-col items-center gap-2">
-              {secretChatState === "pending-initiator" ? (
+              {isDiscardedSecretChat ? (
+                <button
+                  type="button"
+                  onClick={() => onDeleteSecretChat?.()}
+                  className="inline-flex h-11 items-center gap-2 rounded-2xl border border-rose-200 bg-white px-6 text-sm font-semibold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 hover:shadow-[0_0_14px_rgba(244,63,94,0.2)] dark:border-rose-500/30 dark:bg-slate-900 dark:text-rose-300 dark:hover:bg-rose-500/10"
+                >
+                  Delete
+                </button>
+              ) : secretChatState === "pending-initiator" ? (
                 <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-200">
                   Waiting for the other end…
                 </p>

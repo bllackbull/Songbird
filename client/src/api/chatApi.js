@@ -145,6 +145,14 @@ export const deleteChats = (payload) =>
     body: JSON.stringify(payload),
   });
 
+// This device lost its keys for the chat (e.g. logout): mark it discarded
+// so the peer can no longer send, without deleting their copy.
+export const abandonSecretChat = (chatId) =>
+  apiFetch(`${API_BASE}/api/chats/secret/${encodeURIComponent(String(chatId))}/abandon`, {
+    method: "POST",
+    credentials: "include",
+  });
+
 // Secret chats are destroyed for both sides; keys stay device-local.
 export const destroySecretChat = (chatId) =>
   apiFetch(`${API_BASE}/api/chats/secret/${encodeURIComponent(String(chatId))}/destroy`, {

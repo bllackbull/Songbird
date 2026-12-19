@@ -303,7 +303,64 @@ describe("secret chat UI states and restrictions", () => {
     });
     const urls = api.fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((url) => url.includes("/api/logout"))).toBe(true);
+    // The peer must learn this device abandoned the chat (discarded state),
+    // but the chat itself is not destroyed for them.
+    expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/abandon`))).toBe(true);
     expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/destroy`))).toBe(false);
+    await page.viewport(375, 700);
+  });
+
+  test("discarded secret chat drops the composer and Delete destroys the stale server chat", async () => {
+    const sockets = [];
+    class MockWebSocket {
+      static OPEN = 1;
+      constructor() {
+        this.readyState = 1;
+        sockets.push(this);
+        queueMicrotask(() => this.onopen?.());
+      }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    const api = stubApi();
+    let discarded = false;
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes("/api/chats") && !url.includes("/api/chats/")) {
+        return jsonRes({
+          chats: [buildSecretChat({ secret_state: discarded ? "discarded" : "active" })],
+        });
+      }
+      return api.defaultRoute(url);
+    });
+    await seedRecord(keys);
+    await openSecretChat({ secret_state: "active" });
+
+    await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+    discarded = true;
+    await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    sockets[0].onmessage({
+      data: JSON.stringify({
+        type: "secret_chat_state",
+        chatId: CHAT_ID,
+        state: "discarded",
+      }),
+    });
+
+    await expect.element(page.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(page.getByPlaceholder("Type a message").elements().length).toBe(0);
+    expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
+
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect.element(page.getByText(/destroyed for both sides/i)).toBeInTheDocument();
+    await page.getByRole("button", { name: "Delete" }).last().click();
+
+    await vi.waitFor(async () => {
+      expect(await loadSecretChatKeys(CHAT_ID)).toBeNull();
+    });
+    const urls = api.fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/destroy`))).toBe(true);
     await page.viewport(375, 700);
   });
 

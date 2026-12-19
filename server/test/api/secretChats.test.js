@@ -23,6 +23,7 @@ function makeContext() {
   let acceptResult = 1;
   const createSecretChatCalls = [];
   const acceptSecretChatCalls = [];
+  const discardSecretChatCalls = [];
   const createMessageCalls = [];
   const events = [];
   const sseEvents = [];
@@ -91,6 +92,11 @@ function makeContext() {
       if (acceptResult === 1) state.value = "active";
       return acceptResult;
     },
+    discardSecretChat: async (chatId) => {
+      discardSecretChatCalls.push(chatId);
+      state.value = "discarded";
+      return 1;
+    },
     deleteChatById: async (id) => {
       deletedChatIds.push(id);
       return { storedNames: [] };
@@ -152,6 +158,7 @@ function makeContext() {
     },
     createSecretChatCalls,
     acceptSecretChatCalls,
+    discardSecretChatCalls,
     createMessageCalls,
     events,
     sseEvents,
@@ -300,6 +307,41 @@ describe("secret chat handshake and message API", () => {
     expect(ctx.pushes[0].payload.title).toBe("Alice");
     expect(ctx.pushes[0].payload.body).toBe("New message");
     expect(ctx.pushes[0].payload.data).toEqual({ chatId: CHAT_ID });
+  });
+
+  test("a member can discard an active secret chat and sends are then rejected", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    await acceptSecretChat(ctx);
+
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/abandon`)
+      .set(ctx.auth)
+      .send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, state: "discarded" });
+    expect(ctx.discardSecretChatCalls).toEqual([CHAT_ID]);
+    expect(ctx.events).toContainEqual({
+      chatId: CHAT_ID,
+      payload: { type: "secret_chat_state", chatId: CHAT_ID, state: "discarded" },
+    });
+
+    const sent = await sendMessage(ctx);
+    expect(sent.status).toBe(403);
+    expect(ctx.createMessageCalls).toHaveLength(0);
+  });
+
+  test("rejects abandon by a non-member", async () => {
+    const ctx = makeContext();
+    await createSecretChat(ctx);
+    ctx.memberIds.clear();
+
+    const res = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/abandon`)
+      .set(ctx.auth)
+      .send({});
+    expect(res.status).toBe(403);
+    expect(ctx.discardSecretChatCalls).toHaveLength(0);
   });
 
   test("rejects acceptance by the chat initiator", async () => {

@@ -53,7 +53,7 @@ export function useActiveChatState({
         // and breaking handshake catch-up); filtered once ids resolve below.
         if (!secretKeyIds) return true;
         if (secretKeyIds.has(String(chat.id || "").toLowerCase())) return true;
-        if (chat.secret_state === "active") return false;
+        if (chat.secret_state === "active" || chat.secret_state === "discarded") return false;
         const isInitiator = Boolean(
           chat.created_by_user_id &&
             user?.id &&

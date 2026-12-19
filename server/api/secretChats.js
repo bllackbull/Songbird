@@ -34,6 +34,7 @@ export function registerSecretChatRoutes(app, deps) {
   const {
     acceptSecretChat,
     createSecretChat,
+    discardSecretChat,
     deleteChatById,
     deleteUserById,
     emitChatEvent,
@@ -170,6 +171,40 @@ export function registerSecretChatRoutes(app, deps) {
       // response is its only source. It is a public key and the accepter is a
       // verified chat member.
       return res.json({ ok: true, initiatorPublicKey: handshake.initiatorPublicKey });
+    },
+  );
+
+  // A member that lost its local keys (logout wipe) abandons the chat: sends
+  // stop working for both sides, but history remains until a member runs
+  // destroy, which deletes the stale server chat and messages.
+  app.post(
+    "/api/chats/secret/:chatId/abandon",
+    validateUuidParams("chatId"),
+    async (req, res) => {
+      const session = await requireSession(req, res);
+      if (!session) return;
+
+      const chatId = req.params.chatId;
+      const member = await resolveMaybePromise(isMember(chatId, session.id));
+      if (!member) {
+        return res.status(403).json({ error: "Not a member of this chat." });
+      }
+
+      const chat = await resolveMaybePromise(findChatById(chatId));
+      if (!chat) {
+        return res.status(404).json({ error: "Chat not found." });
+      }
+      if (!isSecretChat(chat)) {
+        return res.status(400).json({ error: "Not a secret chat." });
+      }
+
+      await resolveMaybePromise(discardSecretChat(chatId));
+      emitChatEvent(chatId, {
+        type: "secret_chat_state",
+        chatId,
+        state: "discarded",
+      });
+      return res.json({ ok: true, state: "discarded" });
     },
   );
 
