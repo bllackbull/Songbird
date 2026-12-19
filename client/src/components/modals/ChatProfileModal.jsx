@@ -7,6 +7,7 @@ import {
   Check,
   Close,
   Copy,
+  KeyRound,
   LoaderCircle,
   Lock,
   LogIn,
@@ -671,8 +672,8 @@ export default function ChatProfileModal({
         {isSecretChat && keyPicture ? (
           <div className="mt-4 rounded-2xl border border-emerald-200 p-3 dark:border-emerald-500/30">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-              <Lock size={14} />
-              Key picture
+              <KeyRound size={14} />
+              Encryption Key
             </p>
             <p
               data-testid="secret-chat-key-picture"
