@@ -115,7 +115,9 @@ export function registerRemoteUploadRoutes(app, deps) {
     if (!session) return;
 
     // A presign tied to a message must not expose uploads for a chat the
-    // caller cannot access, nor attach files to secret (text-only) chats.
+    // caller cannot access, nor attach unencrypted files to secret chats.
+    // E2EE-marked uploads to secret chats proceed with forced opaque rows.
+    let isE2eeSecret = false;
     if (req.body?.messageId) {
       const rawMessage = typeof findMessageById === "function"
         ? findMessageById(req.body.messageId)
@@ -146,10 +148,15 @@ export function registerRemoteUploadRoutes(app, deps) {
         : null;
       const chat =
         rawChat && typeof rawChat.then === "function" ? await rawChat : rawChat;
-      if (isSecretChat(chat)) {
+      const isE2eeMark =
+        String(req.body?.encryptionType || "").toLowerCase() === "e2ee";
+      if (isSecretChat(chat) && !isE2eeMark) {
         return res
           .status(400)
           .json({ error: "Files are not supported in secret chats." });
+      }
+      if (isSecretChat(chat) && isE2eeMark) {
+        isE2eeSecret = true;
       }
     }
 
@@ -305,7 +312,7 @@ export function registerRemoteUploadRoutes(app, deps) {
         .json({ error: "File size exceeds maximum allowed limit." });
     }
 
-    const ext = path.extname(name).toLowerCase();
+    const ext = isE2eeSecret ? ".enc" : path.extname(name).toLowerCase();
     const generatedKey = `uploads/messages/${Date.now()}_${crypto.randomBytes(8).toString("hex")}${ext}`;
 
     if (
@@ -319,8 +326,8 @@ export function registerRemoteUploadRoutes(app, deps) {
 
     try {
       const uploadResult = await storageProvider.getUploadUrl({
-        filename: name,
-        contentType: mime,
+        filename: isE2eeSecret ? "encrypted.bin" : name,
+        contentType: isE2eeSecret ? "application/octet-stream" : mime,
         fileSize: size,
         key: generatedKey,
       });
@@ -338,31 +345,48 @@ export function registerRemoteUploadRoutes(app, deps) {
         ? Boolean(deps.getSetting("FILE_UPLOAD_TRANSCODE_VIDEOS"))
         : readEnvBool("FILE_UPLOAD_TRANSCODE_VIDEOS", true);
 
+      // Only the secret branch may mint e2ee rows: a client "e2ee" value
+      // outside it falls back to the default chain below.
+      const nonE2eeClientEncryptionType =
+        [encryptionType, encryption_type].find(
+          (v) => v && String(v).toLowerCase() !== "e2ee",
+        ) || null;
+
       const fileObj = {
-        kind,
-        originalName: name,
+        kind: isE2eeSecret ? "document" : kind,
+        originalName: isE2eeSecret ? "encrypted.bin" : name,
         storedName: path.basename(finalStorageKey),
-        mimeType: mime,
+        mimeType: isE2eeSecret ? "application/octet-stream" : mime,
         sizeBytes: size,
-        widthPx: Number.isFinite(Number(width)) ? Number(width) : null,
-        heightPx: Number.isFinite(Number(height)) ? Number(height) : null,
-        durationSeconds: Number.isFinite(Number(duration))
-          ? Number(duration)
-          : null,
-        processingStatus: (kind === "video" && !transcodeEnabled) ? "ready" : "pending",
+        widthPx: isE2eeSecret
+          ? null
+          : Number.isFinite(Number(width)) ? Number(width) : null,
+        heightPx: isE2eeSecret
+          ? null
+          : Number.isFinite(Number(height)) ? Number(height) : null,
+        durationSeconds: isE2eeSecret
+          ? null
+          : Number.isFinite(Number(duration))
+            ? Number(duration)
+            : null,
+        processingStatus: isE2eeSecret
+          ? "ready"
+          : (kind === "video" && !transcodeEnabled) ? "ready" : "pending",
         storageDriver: providerType,
         storageKey: finalStorageKey,
-        blurhash: clientWebpThumbBase64 || blurhash || null,
-        waveform: waveform
-          ? typeof waveform === "string"
-            ? waveform
-            : JSON.stringify(waveform)
-          : null,
-        encryptionType:
-          encryptionType ||
-          encryption_type ||
-          process.env.STORAGE_ENCRYPTION_MODE ||
-          "remote",
+        blurhash: isE2eeSecret ? null : clientWebpThumbBase64 || blurhash || null,
+        waveform: isE2eeSecret
+          ? null
+          : waveform
+            ? typeof waveform === "string"
+              ? waveform
+              : JSON.stringify(waveform)
+            : null,
+        encryptionType: isE2eeSecret
+          ? "e2ee"
+          : nonE2eeClientEncryptionType ||
+            process.env.STORAGE_ENCRYPTION_MODE ||
+            "remote",
       };
 
       const targetMsgId = messageId || null;
@@ -465,6 +489,21 @@ export function registerRemoteUploadRoutes(app, deps) {
       ) {
         return res.status(403).json({ error: "Access denied." });
       }
+    }
+
+    // E2EE files are opaque ciphertext: ready immediately, never dispatched
+    // to the media worker (explicit even though opaque MIME avoids it).
+    if (
+      String(file.encryption_type || file.encryptionType || "").toLowerCase() ===
+      "e2ee"
+    ) {
+      if (typeof adminRun === "function") {
+        callAdminRun(
+          dbKnex("chat_message_files").where("id", fileId).update({ processing_status: "ready" }),
+        );
+        if (typeof adminSave === "function") adminSave();
+      }
+      return res.json({ success: true, fileId, status: "ready" });
     }
 
     const mode = String(
