@@ -142,6 +142,108 @@ export async function decryptSecretMessage(key, envelope) {
   return { plaintext: new TextDecoder().decode(plaintext), sequenceNumber };
 }
 
+export const SECRET_FILE_CHUNK_SIZE = 1048576;
+export const SECRET_FILE_CHUNK_OVERHEAD = 28; // 12-byte IV + 16-byte GCM tag
+
+function buildFileChunkAad(fileNonceBytes, chunkIndex) {
+  const aad = new Uint8Array(fileNonceBytes.length + 4);
+  aad.set(fileNonceBytes, 0);
+  new DataView(aad.buffer).setUint32(fileNonceBytes.length, chunkIndex, false);
+  return aad;
+}
+
+/**
+ * Encrypt a file Blob with a fresh per-file AES-GCM key, chunked.
+ * Frame per chunk: IV(12) ‖ ciphertext+tag; AAD = fileNonce(16) ‖ uint32BE(index).
+ * Empty input encrypts as one empty chunk.
+ */
+export async function encryptSecretFile(blob, options = {}) {
+  assert(blob && typeof blob.slice === "function" && typeof blob.size === "number", "blob must be a Blob");
+  const chunkSize = options.chunkSize ?? SECRET_FILE_CHUNK_SIZE;
+  assert(Number.isInteger(chunkSize) && chunkSize > 0, "chunkSize must be a positive integer");
+
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
+    "encrypt",
+    "decrypt",
+  ]);
+  const keyB64 = bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("raw", key)));
+  const fileNonceBytes = crypto.getRandomValues(new Uint8Array(16));
+
+  const frames = [];
+  const chunkCount = blob.size === 0 ? 1 : Math.ceil(blob.size / chunkSize);
+  for (let index = 0; index < chunkCount; index++) {
+    const offset = index * chunkSize;
+    const chunkBytes = await blob.slice(offset, offset + chunkSize).arrayBuffer();
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: buildFileChunkAad(fileNonceBytes, index) },
+        key,
+        chunkBytes,
+      ),
+    );
+    const frame = new Uint8Array(iv.length + ciphertext.length);
+    frame.set(iv, 0);
+    frame.set(ciphertext, iv.length);
+    frames.push(frame);
+  }
+
+  return {
+    ciphertext: new Blob(frames, { type: "application/octet-stream" }),
+    keyB64,
+    fileNonceB64: bytesToBase64(fileNonceBytes),
+    chunkSize,
+  };
+}
+
+/**
+ * Decrypt a ciphertext produced by encryptSecretFile. Throws on any tag
+ * failure (tamper, wrong key, chunk reorder/truncation).
+ */
+export async function decryptSecretFile(ciphertext, descriptor = {}) {
+  assert(typeof descriptor.keyB64 === "string", "descriptor.keyB64 must be a string");
+  assert(typeof descriptor.fileNonceB64 === "string", "descriptor.fileNonceB64 must be a string");
+  const chunkSize = descriptor.chunkSize ?? SECRET_FILE_CHUNK_SIZE;
+  assert(Number.isInteger(chunkSize) && chunkSize > 0, "chunkSize must be a positive integer");
+  const mimeType = descriptor.mimeType || "application/octet-stream";
+
+  const bytes =
+    ciphertext instanceof ArrayBuffer
+      ? new Uint8Array(ciphertext)
+      : ArrayBuffer.isView(ciphertext)
+        ? new Uint8Array(ciphertext.buffer, ciphertext.byteOffset, ciphertext.byteLength)
+        : new Uint8Array(await ciphertext.arrayBuffer());
+  assert(bytes.length >= SECRET_FILE_CHUNK_OVERHEAD, "malformed ciphertext");
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    base64ToBytes(descriptor.keyB64),
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"],
+  );
+  const fileNonceBytes = base64ToBytes(descriptor.fileNonceB64);
+  assert(fileNonceBytes.length === 16, "fileNonceB64 must decode to 16 bytes");
+
+  const frameSize = chunkSize + SECRET_FILE_CHUNK_OVERHEAD;
+  const parts = [];
+  for (let offset = 0, index = 0; offset < bytes.length; offset += frameSize, index++) {
+    const frame = bytes.subarray(offset, Math.min(offset + frameSize, bytes.length));
+    assert(frame.length >= SECRET_FILE_CHUNK_OVERHEAD, "malformed ciphertext");
+    const plaintext = await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: frame.subarray(0, 12),
+        additionalData: buildFileChunkAad(fileNonceBytes, index),
+      },
+      key,
+      frame.subarray(12),
+    );
+    parts.push(new Uint8Array(plaintext));
+  }
+  return new Blob(parts, { type: mimeType });
+}
+
 /**
  * SHA-256 over the two SPKI base64 public keys, lexicographically sorted,
  * first 16 bytes as 32 lowercase hex chars. Both clients show the same picture.
