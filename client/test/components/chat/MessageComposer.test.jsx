@@ -74,6 +74,16 @@ describe("MessageComposer — idle state", () => {
       .toBeInTheDocument();
   });
 
+  test("mic button shows in secret chats with no text and no pending files", async () => {
+    render(<MessageComposer {...BASE_PROPS} isSecretChat />);
+    await expect
+      .element(page.getByRole("button", { name: /record voice message/i }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: /attach file/i }))
+      .toBeInTheDocument();
+  });
+
   test("send button shows when text is present", async () => {
     render(<MessageComposer {...BASE_PROPS} />);
     const textarea = page.getByRole("textbox", { name: /type a message/i });

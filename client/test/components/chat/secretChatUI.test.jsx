@@ -22,6 +22,8 @@ import {
   saveSecretChatKeys,
 } from "../../../src/utils/secretChatKeys.js";
 import {
+  decryptSecretFile,
+  decryptSecretMessage,
   deriveSecretChatKey,
   encryptSecretMessage,
   generateSecretChatKeyPair,
@@ -127,6 +129,82 @@ const seedChatList = async (chatOverrides = {}) => {
     updatedAt: Date.now(),
     chats: [buildSecretChat(chatOverrides)],
   });
+};
+
+// XHR stub for the messages/upload POST and presigned PUTs: upload progress
+// uses XHR in ChatPage/chatApi, so fetch stubbing alone cannot capture them.
+const stubUploadXhr = ({ postStatuses = [201] } = {}) => {
+  const captured = [];
+  const putBodies = [];
+  let postCount = 0;
+  class MockXHR {
+    constructor() {
+      this.upload = {};
+    }
+    open(method, url) {
+      this.method = method;
+      this.url = String(url);
+    }
+    setRequestHeader() {}
+    send(body) {
+      captured.push({ method: this.method, url: this.url, body });
+      if (this.method === "PUT") {
+        putBodies.push(body);
+        this.status = 200;
+        this.responseText = "";
+        queueMicrotask(() => this.onload?.());
+        return;
+      }
+      postCount += 1;
+      const status = postStatuses[Math.min(postCount - 1, postStatuses.length - 1)];
+      this.status = status;
+      this.responseText = JSON.stringify(
+        status < 300
+          ? { id: "77777777-7777-4777-8777-777777777777", files: [] }
+          : {},
+      );
+      queueMicrotask(() => this.onload?.());
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", MockXHR);
+  return {
+    captured,
+    posts: () => captured.filter((c) => c.method === "POST"),
+    putBodies: () => putBodies,
+  };
+};
+
+const stubPresign = (api) => {
+  const payloads = [];
+  api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+    const url = String(_url || "");
+    if (url.includes("/api/uploads/presign")) {
+      payloads.push(JSON.parse(_options.body || "{}"));
+      return jsonRes({
+        type: "remote",
+        uploadUrl: "https://storage.example/put?sig=1",
+        storageKey: "uploads/enc-1.enc",
+        fileId: "88888888-8888-4888-8888-888888888888",
+      });
+    }
+    return api.defaultRoute(_url);
+  });
+  return payloads;
+};
+
+const attachDocumentFile = async () => {
+  await page.viewport(1280, 800);
+  await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+  await page.getByRole("button", { name: /attach file/i }).click();
+  await expect.element(page.getByRole("button", { name: /^document$/i })).toBeInTheDocument();
+  const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+  const input = inputs[inputs.length - 1];
+  const dt = new DataTransfer();
+  dt.items.add(new File(["top secret bytes"], "hello.txt", { type: "text/plain" }));
+  Object.defineProperty(input, "files", { value: dt.files, configurable: true });
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await expect.element(page.getByText("hello.txt")).toBeInTheDocument();
 };
 
 const renderChatPage = () =>
@@ -814,5 +892,164 @@ describe("secret chat UI states and restrictions", () => {
     });
     releaseAccept();
     await expect.element(page.getByPlaceholder("Type a message")).toBeInTheDocument();
+  });
+
+  test("sending a file in a secret chat uploads ciphertext and posts a file manifest envelope", async () => {
+    const api = stubApi();
+    const presignPayloads = stubPresign(api);
+    const xhr = stubUploadXhr();
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await attachDocumentFile();
+    await page.getByPlaceholder("Type a message").fill("for your eyes");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await vi.waitFor(() => expect(xhr.posts().length).toBe(1));
+    expect(page.getByText("Files cannot be sent in secret chats.").elements().length).toBe(0);
+
+    const form = xhr.posts()[0].body;
+    expect(form).toBeInstanceOf(FormData);
+    const envelope = form.get("body");
+    expect(String(envelope).startsWith("sb-sec-v1:")).toBe(true);
+    expect(String(envelope)).not.toContain("for your eyes");
+    const { plaintext } = await decryptSecretMessage(keys.epochKey, String(envelope));
+    const manifest = JSON.parse(plaintext);
+    expect(manifest.type).toBe("file");
+    expect(manifest.text).toBe("for your eyes");
+    expect(manifest.files).toHaveLength(1);
+    expect(manifest.files[0]).toEqual(
+      expect.objectContaining({
+        name: "hello.txt",
+        mimeType: "text/plain",
+        kind: "document",
+        storageKey: "uploads/enc-1.enc",
+      }),
+    );
+    expect(typeof manifest.files[0].keyB64).toBe("string");
+    expect(manifest.files[0].keyB64.length).toBeGreaterThan(0);
+
+    // Presign saw only opaque fields; no plaintext filename/MIME leaked.
+    expect(presignPayloads).toHaveLength(1);
+    expect(presignPayloads[0]).toEqual(
+      expect.objectContaining({
+        filename: "encrypted.bin",
+        contentType: "application/octet-stream",
+        encryptionType: "e2ee",
+      }),
+    );
+    expect(JSON.stringify(presignPayloads)).not.toContain("hello.txt");
+    expect(JSON.stringify(presignPayloads)).not.toContain("text/plain");
+
+    // The storedKeys payload (remote path) is opaque + e2ee-marked too.
+    const stored = JSON.parse(String(form.get("storageKeys")));
+    expect(stored[0]).toEqual(
+      expect.objectContaining({
+        storageKey: "uploads/enc-1.enc",
+        originalName: "encrypted.bin",
+        encryptionType: "e2ee",
+      }),
+    );
+  });
+
+  test("ambiguous first attempt retries the identical envelope without re-presigning or burning a sequence", async () => {
+    const api = stubApi();
+    const presignPayloads = stubPresign(api);
+    const xhr = stubUploadXhr({ postStatuses: [503, 201] });
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await attachDocumentFile();
+    await page.getByPlaceholder("Type a message").fill("retry me");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await vi.waitFor(() => expect(xhr.posts().length).toBeGreaterThanOrEqual(2), {
+      timeout: 20000,
+    });
+    const [first, second] = xhr.posts();
+    expect(second.body.get("body")).toBe(first.body.get("body"));
+    expect(second.body.get("storageKeys")).toBe(first.body.get("storageKeys"));
+    expect(second.body.get("clientRequestId")).toBe(first.body.get("clientRequestId"));
+    expect(first.body.get("clientRequestId")).toBeTruthy();
+    // One preparation total: single presign, single seq consumed.
+    expect(presignPayloads).toHaveLength(1);
+    const record = await loadSecretChatKeys(CHAT_ID);
+    expect(record.seq).toBe(1);
+  });
+
+  test("failed prep before _secretPrepared retries encryption from the original plaintext", async () => {
+    // Regression: the prep block used to mutate each pending item's `file` to
+    // ciphertext as it went, while `_secretPrepared` is only stored after
+    // prepareFilesForMessage resolves. A network death mid-prep (presigned PUT
+    // throwing TypeError) left the row in "sending" with item.file already
+    // ciphertext, and the retry re-encrypted the ciphertext — posting an
+    // unplayable double-encrypted blob under the real filename.
+    const api = stubApi();
+    const presignPayloads = [];
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes("/api/uploads/presign")) {
+        presignPayloads.push(JSON.parse(_options.body || "{}"));
+        return jsonRes({
+          type: "remote",
+          uploadUrl: "https://storage.example/put?sig=1",
+          storageKey: "uploads/enc-1.enc",
+          fileId: "88888888-8888-4888-8888-888888888888",
+        });
+      }
+      return api.defaultRoute(_url);
+    });
+    const xhr = stubUploadXhr({ postStatuses: [503, 201] });
+    // Attempt 1 dies mid-prep: the presigned PUT throws TypeError like a real
+    // network death, so prepareFilesForMessage rejects before _secretPrepared
+    // is stored and the row stays "sending" for the pending-retry machinery.
+    const StubbedXHR = XMLHttpRequest;
+    let putAttempts = 0;
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class extends StubbedXHR {
+        send(body) {
+          if (String(this.method).toUpperCase() === "PUT" && putAttempts++ === 0) {
+            throw new TypeError("Failed to fetch");
+          }
+          super.send(body);
+        }
+      },
+    );
+
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await attachDocumentFile();
+    await page.getByPlaceholder("Type a message").fill("retry plaintext");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    // Retry succeeds on the second transport attempt (first POST 503
+    // ambiguous, retry with the stored envelope 201).
+    await vi.waitFor(() => expect(xhr.posts().length).toBe(2), { timeout: 20000 });
+
+    // One re-encryption total on retry, not one per failed attempt.
+    const record = await loadSecretChatKeys(CHAT_ID);
+    expect(record.seq).toBe(1);
+    expect(presignPayloads.length).toBeGreaterThanOrEqual(1);
+
+    // The retried envelope's manifest key must decrypt the uploaded ciphertext
+    // back to the ORIGINAL plaintext bytes — no ciphertext-as-input reuse.
+    const body = xhr.posts()[1].body;
+    const { plaintext } = await decryptSecretMessage(
+      keys.epochKey,
+      String(body.get("body")),
+    );
+    const manifest = JSON.parse(plaintext);
+    const descriptor = manifest.files[0];
+    const putBodies = xhr.putBodies();
+    expect(putBodies.length).toBe(1);
+    const decrypted = await decryptSecretFile(putBodies[0], {
+      keyB64: descriptor.keyB64,
+      fileNonceB64: descriptor.fileNonceB64,
+      chunkSize: descriptor.chunkSize,
+      mimeType: descriptor.mimeType,
+    });
+    expect(await decrypted.text()).toBe("top secret bytes");
   });
 });

@@ -68,6 +68,7 @@ import {
 import { getMessageFiles } from "../utils/messageContent.js";
 import {
   SECRET_CHAT_PREVIEW_PLACEHOLDER,
+  buildSecretFileManifest,
   encryptSecretChatMessage,
   hasSecretChatRecord,
   isSecretChatEnvelopeBody,
@@ -154,6 +155,7 @@ import {
 import {
   generateSecretChatKeyPair,
   deriveSecretChatKey,
+  encryptSecretFile,
   computeKeyPicture,
 } from "../crypto/secretChat.js";
 import { useMessageMaxChars } from "../settings/appConfig.js";
@@ -4361,38 +4363,180 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           (item) => item?.file instanceof Blob,
         );
 
-        let prepResult = { presignedFiles: [], localFiles: [], fileMeta: [] };
-        try {
-          prepResult = await prepareFilesForMessage(fileItems, {
+        const targetChatType =
+          chats.find((chat) => String(chat.id) === String(targetChatId))?.type ||
+          (String(activeChatIdRef.current || "") === String(targetChatId || "")
+            ? activeChatTypeRef.current
+            : null);
+        const isSecretSend =
+          Boolean(pendingMessage._isSecretDm) || isSecretChatType(targetChatType);
+
+        let secretPrepared = pendingMessage._secretPrepared || null;
+        if (isSecretSend && !secretPrepared) {
+          // Preflight: the manifest envelope must fit the server's 65536-char
+          // secret cap. Estimate plaintext (base64 inflates ~4/3) before any
+          // encryption or upload burns a sequence / presign.
+          const estimatedPlainChars =
+            String(pendingMessage.body || "").length +
+            fileItems.reduce(
+              (sum, item) =>
+                sum +
+                512 +
+                String(item.name || item.file?.name || "").length +
+                String(item.mimeType || item.file?.type || "").length +
+                (item.waveform ? JSON.stringify(item.waveform).length : 0),
+              0,
+            ) +
+            64;
+          if (Math.ceil((estimatedPlainChars * 4) / 3) + 32 > 65536) {
+            throw new Error("This secret message is too large to send with its files.");
+          }
+
+          const cipherItems = [];
+          for (const item of fileItems) {
+            const base = {
+              nonce:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `file-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+              kind: item.kind || pendingMessage._uploadType || "document",
+              name: item.name || item.file?.name || "encrypted.bin",
+              mimeType: item.mimeType || item.file?.type || "application/octet-stream",
+              sizeBytes: Number(item.sizeBytes ?? item.file?.size ?? 0),
+              width: item.width ?? null,
+              height: item.height ?? null,
+              durationSeconds: item.durationSeconds ?? null,
+              waveform: item.waveform ?? null,
+            };
+            const encrypted = await encryptSecretFile(item.file);
+            const cipherFile = new File([encrypted.ciphertext], "encrypted.bin", {
+              type: "application/octet-stream",
+            });
+            // item.file stays the plaintext blob (sender-device previews keep
+            // working) and must never be swapped for ciphertext: a retry after
+            // a failed prep re-encrypts item.file, and ciphertext-as-input
+            // would double-encrypt into an unplayable blob.
+            cipherItems.push({
+              ...base,
+              file: cipherFile,
+              keyB64: encrypted.keyB64,
+              fileNonceB64: encrypted.fileNonceB64,
+              chunkSize: encrypted.chunkSize,
+            });
+          }
+
+          const prep = await prepareFilesForMessage(cipherItems, {
+            secretEncrypted: true,
             onProgress: (_idx, pct) => {
               if (typeof setPendingUploadProgress === "function") {
                 setPendingUploadProgress(pendingMessage._clientId, pct, targetChatId);
               }
             },
           });
-        } catch (err) {
-          console.warn("[uploadPendingMessageWithProgress] prepareFilesForMessage failed:", err);
+          const manifestFiles = cipherItems.map((ci, idx) => ({
+            nonce: ci.nonce,
+            storageKey: prep.presignedFiles[idx]?.storageKey,
+            kind: ci.kind,
+            name: ci.name,
+            mimeType: ci.mimeType,
+            sizeBytes: ci.sizeBytes,
+            width: ci.width,
+            height: ci.height,
+            durationSeconds: ci.durationSeconds,
+            waveform: ci.waveform,
+            keyB64: ci.keyB64,
+            fileNonceB64: ci.fileNonceB64,
+            chunkSize: ci.chunkSize,
+          }));
+          const wireBody = await encryptSecretChatMessage(
+            targetChatId,
+            buildSecretFileManifest({
+              text: String(pendingMessage.body || ""),
+              files: manifestFiles,
+            }),
+          );
+          if (!wireBody) {
+            throw new Error(
+              "Cannot encrypt the message. Re-open the chat to restore the keys.",
+            );
+          }
+          secretPrepared = {
+            cipherItems,
+            presignedFiles: prep.presignedFiles,
+            wireBody,
+          };
+          pendingMessage._secretPrepared = secretPrepared;
+          // In-memory only (this closure and the live row): lost on reload,
+          // where a mid-retry row rebuilds its envelope — never resend stale
+          // ciphertext across a reload.
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg?._clientId === pendingMessage._clientId
+                ? { ...msg, _secretPrepared: secretPrepared, _wireBody: wireBody }
+                : msg,
+            ),
+          );
         }
 
-        const { presignedFiles = [] } = prepResult;
-        const usedRemote = presignedFiles.length > 0;
-
-        if (usedRemote) {
-          form.append("storageKeys", JSON.stringify(presignedFiles));
-        } else {
-          const fileMeta = [];
-          fileItems.forEach((item) => {
-            const filename = item.name || item.file.name || "upload.bin";
-            form.append("files", item.file, filename);
-            fileMeta.push({
-              width: Number.isFinite(Number(item.width)) ? Number(item.width) : null,
-              height: Number.isFinite(Number(item.height)) ? Number(item.height) : null,
-              durationSeconds: Number.isFinite(Number(item.durationSeconds))
-                ? Number(item.durationSeconds)
-                : null,
+        if (isSecretSend) {
+          form.set("body", secretPrepared.wireBody);
+          if (secretPrepared.presignedFiles.length > 0) {
+            form.append("storageKeys", JSON.stringify(secretPrepared.presignedFiles));
+          } else {
+            secretPrepared.cipherItems.forEach((ci) => {
+              form.append("files", ci.file, "encrypted.bin");
             });
-          });
-          form.append("fileMeta", JSON.stringify(fileMeta));
+            form.append(
+              "fileMeta",
+              JSON.stringify(
+                secretPrepared.cipherItems.map((ci) => ({
+                  originalName: "encrypted.bin",
+                  mimeType: "application/octet-stream",
+                  sizeBytes: ci.file.size,
+                  width: null,
+                  height: null,
+                  durationSeconds: null,
+                  blurhash: null,
+                  waveform: null,
+                  encryptionType: "e2ee",
+                })),
+              ),
+            );
+          }
+        } else {
+          let prepResult = { presignedFiles: [], localFiles: [], fileMeta: [] };
+          try {
+            prepResult = await prepareFilesForMessage(fileItems, {
+              onProgress: (_idx, pct) => {
+                if (typeof setPendingUploadProgress === "function") {
+                  setPendingUploadProgress(pendingMessage._clientId, pct, targetChatId);
+                }
+              },
+            });
+          } catch (err) {
+            console.warn("[uploadPendingMessageWithProgress] prepareFilesForMessage failed:", err);
+          }
+
+          const { presignedFiles = [] } = prepResult;
+          const usedRemote = presignedFiles.length > 0;
+
+          if (usedRemote) {
+            form.append("storageKeys", JSON.stringify(presignedFiles));
+          } else {
+            const fileMeta = [];
+            fileItems.forEach((item) => {
+              const filename = item.name || item.file.name || "upload.bin";
+              form.append("files", item.file, filename);
+              fileMeta.push({
+                width: Number.isFinite(Number(item.width)) ? Number(item.width) : null,
+                height: Number.isFinite(Number(item.height)) ? Number(item.height) : null,
+                durationSeconds: Number.isFinite(Number(item.durationSeconds))
+                  ? Number(item.durationSeconds)
+                  : null,
+              });
+            });
+            form.append("fileMeta", JSON.stringify(fileMeta));
+          }
         }
 
       const xhr = new XMLHttpRequest();
@@ -5694,14 +5838,11 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     const isSecretDm =
       isSecretChatType(activeChatType) ||
       (activeChatType === "" && Boolean(await hasSecretChatRecord(activeChatId)));
-    if (isSecretDm && (hasAnyPendingFiles || isEditingMessage)) {
-      // Secret chats reject files and edits server-side; never let a
-      // plaintext body leave the client through those paths.
-      setUploadError(
-        isEditingMessage
-          ? "Messages in secret chats cannot be edited."
-          : "Files cannot be sent in secret chats.",
-      );
+    if (isSecretDm && isEditingMessage) {
+      // Secret chats reject edits server-side; never let a plaintext body
+      // leave the client through that path. Files go through the encrypted
+      // manifest path in uploadPendingMessageWithProgress instead.
+      setUploadError("Messages in secret chats cannot be edited.");
       stopTypingIndicator(activeChatId);
       return;
     }
@@ -5711,7 +5852,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     // plaintext optimistic row is added afterwards with the envelope already
     // reserved for sendPendingMessage.
     let secretEnvelope = null;
-    if (isSecretDm) {
+    if (isSecretDm && !hasAnyPendingFiles) {
       secretEnvelope = await encryptSecretChatMessage(activeChatId, trimmedBody);
       if (!secretEnvelope) {
         // No key record (or encryption failed): drop rather than send
@@ -5749,6 +5890,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
               durationSeconds: Number.isFinite(Number(item.durationSeconds))
                 ? Number(item.durationSeconds)
                 : null,
+              waveform: item.waveform ?? null,
               url: localUrl,
               _localUrl: localUrl,
               file: item.file,
@@ -5772,6 +5914,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
                     durationSeconds: Number.isFinite(Number(pendingVoiceMessage.durationSeconds))
                       ? Number(pendingVoiceMessage.durationSeconds)
                       : null,
+                    waveform: pendingVoiceMessage.waveform ?? null,
                     url: localUrl,
                     _localUrl: localUrl,
                     file: pendingVoiceMessage.file,
@@ -5813,6 +5956,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         _delivery: "sending",
         _editMessageId: isEditingMessage ? String(editTarget.id) : null,
         _uploadType: effectiveUploadType,
+        _isSecretDm: isSecretDm || undefined,
         _files: pendingFiles,
         _createdAt: createdAt,
         _dayKey: pendingDayKey,
@@ -5821,6 +5965,48 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         read_at: isSavedChat ? createdAt : null,
         read_by_user_id: isSavedChat ? user?.id || null : null,
       };
+      if (isSecretDm) {
+        // Optimistic row (plaintext caption + local previews, as for secret
+        // text) so automatic resend of a "sending" row can reuse the
+        // _secretPrepared envelope/ciphertext instead of re-encrypting.
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: tempId,
+            username: user.username,
+            body: trimmedBody,
+            created_at: createdAt,
+            read_at: isSavedChat ? createdAt : null,
+            read_by_user_id: isSavedChat ? user?.id || null : null,
+            _clientId: tempId,
+            client_request_id: tempId,
+            _chatId: activeChatId,
+            _queuedAt: queuedAt,
+            _delivery: "sending",
+            _isSecretDm: true,
+            _dayKey: pendingDayKey,
+            _dayLabel: formatDayLabel(createdAt),
+            _timeLabel: formatTime(createdAt),
+            _uploadType: effectiveUploadType,
+            _files: pendingFiles,
+            _uploadProgress: 0,
+            _awaitingServerEcho: false,
+            replyTo: replyPayload,
+            files: pendingFiles.map((file) => ({
+              id: file.id,
+              _localId: file._localId || file.id,
+              kind: file.kind,
+              name: file.name,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+              width: file.width,
+              height: file.height,
+              durationSeconds: file.durationSeconds,
+              url: file.url,
+            })),
+          },
+        ]);
+      }
       updateOwnLatestChatPreview({
         chatId: activeChatId,
         body: pendingMessage.body,

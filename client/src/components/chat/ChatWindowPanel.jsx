@@ -1020,6 +1020,7 @@ export default function ChatWindowPanel({
       onMessageMediaLoaded,
       handleVideoThumbLoadedMetadata,
       getFileRenderType,
+      isSecretChat,
     }),
     [
       isDesktop,
@@ -1032,6 +1033,7 @@ export default function ChatWindowPanel({
       onMessageMediaLoaded,
       handleVideoThumbLoadedMetadata,
       getFileRenderType,
+      isSecretChat,
     ],
   );
 
@@ -1596,7 +1598,6 @@ export default function ChatWindowPanel({
             composerInputRef={composerInputRef}
             microphonePermissionStatus={microphonePermissionStatus}
             onRequestMicrophonePermission={onRequestMicrophonePermission}
-            isSecretChat={isSecretChat}
           />
       ) : null}
 

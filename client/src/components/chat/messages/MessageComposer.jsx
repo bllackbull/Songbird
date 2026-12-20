@@ -86,7 +86,6 @@ export function MessageComposer({
   microphonePermissionStatus = "unknown",
   onRequestMicrophonePermission,
   currentUsername = "",
-  isSecretChat = false,
 }) {
   const composerRef = useRef(null);
   const fallbackInputRef = useRef(null);
@@ -201,7 +200,7 @@ export function MessageComposer({
   const hasPendingVoice = Boolean(pendingVoiceMessage);
   const isEditMode = Boolean(editTarget);
   const micMode =
-    !isSecretChat && !isEditMode && !hasText && !hasPendingUploads && !hasPendingVoice && !isRecording;
+    !isEditMode && !hasText && !hasPendingUploads && !hasPendingVoice && !isRecording;
   const micDisabled = uploadBusy || !fileUploadEnabled || isEditMode;
   const canSubmitMessage = isEditMode
     ? hasText
@@ -1003,7 +1002,7 @@ export function MessageComposer({
       <div className="flex flex-row items-center gap-3">
         {!isRecording ? (
           <>
-            {!isSecretChat ? (
+            {(
               <div className="relative" ref={uploadMenuRef}>
                 <button
                   type="button"
@@ -1094,7 +1093,7 @@ export function MessageComposer({
                   }}
                 />
               </div>
-            ) : null}
+            )}
             <textarea
               ref={messageInputRef}
               name="message"
