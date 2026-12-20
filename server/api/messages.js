@@ -8,6 +8,8 @@ import { resolveThumbUrl } from "../lib/thumbUrl.js";
 import { readEnvBool } from "../settings/env.js";
 import { isSecretChat } from "../lib/chatTypes.js";
 
+export const SECRET_ENVELOPE_MAX_CHARS = 65536;
+
 function registerMessageRoutes(app, deps) {
   const {
     MESSAGE_FILE_LIMITS,
@@ -396,6 +398,7 @@ function registerMessageRoutes(app, deps) {
           ? Number(file.duration_seconds)
           : null,
         expiresAt: file.expires_at || null,
+        storageKey: file.storage_key || null,
         thumbStorageKey: thumbKey || null,
         thumbUrl: thumbUrl || null,
         url: fileUrl,
@@ -784,12 +787,33 @@ function registerMessageRoutes(app, deps) {
           ? clientRequestIdRaw.slice(0, 120)
           : null;
         const maxMessageChars = Math.max(1, Number(getSetting("MESSAGE_MAX_CHARS") || 4000));
-        if (body.length > maxMessageChars) {
-          removeUploadedFiles(uploadedFiles);
-          return res.status(400).json({
-            error: `Message must be at most ${maxMessageChars} characters.`,
-          });
-        }
+        // The e2ee mark alone grants nothing: it only counts together with a
+        // server-side secret chat (decided after chat lookup below). Every
+        // file entry must carry it; mixed marks never activate the branch.
+        const isE2eeMark = (v) =>
+          typeof v === "string" && v.toLowerCase() === "e2ee";
+        const uploadMarkedE2ee =
+          uploadedFiles.length + presignedFiles.length > 0 &&
+          [
+            ...uploadedFiles.map((_, i) => {
+              const meta = fileMeta[i] || {};
+              return isE2eeMark(
+                meta.encryptionType || meta.encryption_type,
+              );
+            }),
+            ...presignedFiles.map((item, i) => {
+              // Only this entry's own slot (offset past any local files);
+              // never reuse a local entry's slot or a top-level field.
+              const meta = fileMeta[uploadedFiles.length + i] || {};
+              const value =
+                (typeof item === "object" && item !== null
+                  ? item.encryptionType || item.encryption_type
+                  : null) ||
+                meta.encryptionType ||
+                meta.encryption_type;
+              return isE2eeMark(value);
+            }),
+          ].every(Boolean);
 
         if (!chatId || !username) {
           removeUploadedFiles(uploadedFiles);
@@ -842,11 +866,30 @@ function registerMessageRoutes(app, deps) {
           removeUploadedFiles(uploadedFiles);
           return res.status(404).json({ error: "Chat not found." });
         }
-        if (isSecretChat(chat)) {
+        const secretE2ee = isSecretChat(chat) && uploadMarkedE2ee;
+        if (isSecretChat(chat) && !secretE2ee) {
           removeUploadedFiles(uploadedFiles);
           return res
             .status(400)
             .json({ error: "Files are not supported in secret chats." });
+        }
+        if (secretE2ee && editMessageId) {
+          removeUploadedFiles(uploadedFiles);
+          return res
+            .status(400)
+            .json({ error: "Messages in secret chats cannot be edited." });
+        }
+        // Length exemption is decided from the server-side chat type plus the
+        // envelope shape — never from the client mark alone.
+        const effectiveMaxMessageChars =
+          secretE2ee && trimmedBody.startsWith("sb-sec-v1:")
+            ? SECRET_ENVELOPE_MAX_CHARS
+            : maxMessageChars;
+        if (body.length > effectiveMaxMessageChars) {
+          removeUploadedFiles(uploadedFiles);
+          return res.status(400).json({
+            error: `Message must be at most ${effectiveMaxMessageChars} characters.`,
+          });
         }
         if (chat.type === "channel") {
           const rawRole = getChatMemberRole(chatId, user.id);
@@ -954,6 +997,25 @@ function registerMessageRoutes(app, deps) {
         );
 
         const normalizedLocalFiles = uploadedFiles.map((file, index) => {
+          if (secretE2ee) {
+            return {
+              kind: "document",
+              originalName: "encrypted.bin",
+              storedName: safeBasename(file.filename),
+              mimeType: "application/octet-stream",
+              sizeBytes: Number(file.size || 0),
+              widthPx: null,
+              heightPx: null,
+              durationSeconds: null,
+              expiresAt: expiresAtIso,
+              storageDriver: "local",
+              processingStatus: "ready",
+              encryptionType: "e2ee",
+              blurhash: null,
+              waveform: null,
+              thumbStorageKey: null,
+            };
+          }
           const originalName = decodeOriginalFilename(
             file.originalname || "file",
           );
@@ -1001,6 +1063,45 @@ function registerMessageRoutes(app, deps) {
               : (item?.storageKey || item?.storage_key || item?.key || "");
           if (!key) {
             throw new Error("Invalid storage key for file.");
+          }
+
+          if (secretE2ee) {
+            const sizeBytes = Number(
+              (typeof item === "object" && item !== null
+                ? (item.sizeBytes ?? item.size_bytes ?? item.fileSize ?? item.file_size ?? item.size)
+                : null) ??
+                meta.sizeBytes ??
+                meta.size_bytes ??
+                meta.fileSize ??
+                meta.file_size ??
+                meta.size ??
+                0,
+            );
+            const storageDriver =
+              (typeof item === "object" && item !== null
+                ? (item.storageDriver || item.storage_driver)
+                : null) ||
+              meta.storageDriver ||
+              meta.storage_driver ||
+              (deps.storageProvider?.type || "remote");
+            return {
+              kind: "document",
+              originalName: "encrypted.bin",
+              storedName: `${safeBasename(key).replace(/\.[^.]*$/, "")}.enc`,
+              mimeType: "application/octet-stream",
+              sizeBytes,
+              widthPx: null,
+              heightPx: null,
+              durationSeconds: null,
+              expiresAt: expiresAtIso,
+              storageDriver,
+              storageKey: key,
+              processingStatus: "ready",
+              blurhash: null,
+              waveform: null,
+              thumbStorageKey: null,
+              encryptionType: "e2ee",
+            };
           }
 
           const rawName =
@@ -1110,13 +1211,18 @@ function registerMessageRoutes(app, deps) {
             meta.storage_driver ||
             (deps.storageProvider?.type || "remote");
 
-          const encryptionType =
+          const rawEncryptionType =
             (typeof item === "object" && item !== null
               ? (item.encryptionType || item.encryption_type)
               : null) ||
             meta.encryptionType ||
             meta.encryption_type ||
             "none";
+          // Only the secret branch may mint e2ee rows (handled above).
+          const encryptionType =
+            String(rawEncryptionType).toLowerCase() === "e2ee"
+              ? "none"
+              : rawEncryptionType;
 
           const storageProcessingMode = String(
             deps.storageProcessingMode || process.env.STORAGE_PROCESSING_MODE || "auto",
@@ -1173,7 +1279,7 @@ function registerMessageRoutes(app, deps) {
         const storageProcessingMode = String(
           deps.storageProcessingMode || process.env.STORAGE_PROCESSING_MODE || "auto",
         ).toLowerCase();
-        const hasVideoFiles = normalizedFiles.some((file) => {
+        const hasVideoFiles = !secretE2ee && normalizedFiles.some((file) => {
           const m = String(file.mimeType || "").toLowerCase();
           const s = String(file.storedName || "").toLowerCase();
           return (m.startsWith("video/") || file.kind === "media") && !s.includes("-h264-");
@@ -1231,7 +1337,7 @@ function registerMessageRoutes(app, deps) {
         }
 
           normalizedFiles.forEach((file) => {
-            if (file.storageKey) return;
+            if (secretE2ee || file.storageKey) return;
             const storedName = safeBasename(String(file?.storedName || "").trim());
           if (!storedName) return;
 
@@ -1282,11 +1388,13 @@ function registerMessageRoutes(app, deps) {
         };
 
         const fileSummaryText = summarizeFiles(normalizedFiles);
-        const fallbackBody =
-          trimmedBody ||
-          (normalizedFiles.length === 1
-            ? `Sent ${normalizedFiles[0].kind === "media" ? "a media file" : "a document"}`
-            : `Sent ${normalizedFiles.length} files`);
+        // Secret bodies are the E2EE envelope: never replace with a summary.
+        const fallbackBody = secretE2ee
+          ? trimmedBody
+          : trimmedBody ||
+            (normalizedFiles.length === 1
+              ? `Sent ${normalizedFiles[0].kind === "media" ? "a media file" : "a document"}`
+              : `Sent ${normalizedFiles.length} files`);
 
         if (
           deps.storageProvider &&
@@ -1310,9 +1418,14 @@ function registerMessageRoutes(app, deps) {
                 return;
               }
 
-              const fileKey = `uploads/messages/${file.filename}`;
+              const fileKey = secretE2ee
+                ? `uploads/messages/${String(file.filename).replace(/\.[^.]*$/, "")}.enc`
+                : `uploads/messages/${file.filename}`;
               const fileBuf = await fs.promises.readFile(file.path);
-              const uploadBuf = storageEncryption.decryptBuffer(fileBuf);
+              // Secret bytes are already client ciphertext: store as-is.
+              const uploadBuf = secretE2ee
+                ? fileBuf
+                : storageEncryption.decryptBuffer(fileBuf);
               await deps.storageProvider.uploadBuffer(
                 fileKey,
                 uploadBuf,
@@ -1320,8 +1433,12 @@ function registerMessageRoutes(app, deps) {
               );
               norm.storageDriver = deps.storageProvider.type || "s3";
               norm.storageKey = fileKey;
-              norm.encryptionType = "none";
-              norm.encryption_type = "none";
+              if (secretE2ee) {
+                norm.storedName = safeBasename(fileKey);
+              } else {
+                norm.encryptionType = "none";
+                norm.encryption_type = "none";
+              }
               await fs.promises.unlink(file.path).catch(() => {});
             }),
           );
@@ -1530,6 +1647,7 @@ function registerMessageRoutes(app, deps) {
                 : null,
               expiresAt: expiresAtVal,
               expires_at: expiresAtVal,
+              storageKey: file.storage_key || file.storageKey || null,
               thumbStorageKey: thumbKey,
               thumbUrl: resolvedThumbUrl,
               url: resolvedUrl,
@@ -1627,8 +1745,9 @@ function registerMessageRoutes(app, deps) {
                   chat.type === "dm"
                     ? user.nickname || user.username
                     : chat.name || (chat.type === "channel" ? "Channel" : "Group");
-                const notifyBody =
-                  trimmedBody || fileSummaryText || "New message";
+                const notifyBody = secretE2ee
+                  ? "New message"
+                  : trimmedBody || fileSummaryText || "New message";
                 await sendPushNotificationToUsers(recipientIds, {
                   title,
                   body: notifyBody,
