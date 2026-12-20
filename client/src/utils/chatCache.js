@@ -441,6 +441,8 @@ export const sanitizeMessageForCache = (message) => {
         _localId,
         _uploadProgress,
         _pending,
+        // Per-file key must not persist; reload re-derives it from the envelope.
+        _secretFile: _secretFile,
         ...fileRest
       } = file;
       if (String(fileRest.url || "").startsWith("blob:")) {

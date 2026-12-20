@@ -420,42 +420,59 @@ export const getMessagesUploadUrl = () => `${API_BASE}/api/messages/upload`;
 export async function presignUploadFile(file, options = {}) {
   const fileObj = file?.file instanceof Blob ? file.file : file;
   const isBlob = fileObj instanceof Blob;
+  const secretEncrypted = Boolean(options.secretEncrypted);
 
   let metadata = {};
-  if (isBlob) {
+  if (isBlob && !secretEncrypted) {
     metadata = (await extractMediaPreprocessMetadata(fileObj)) || {};
   }
 
-  const filename =
-    options.filename ||
-    options.originalName ||
-    file?.name ||
-    fileObj?.name ||
-    "upload.bin";
-  const contentType =
-    options.contentType ||
-    options.mimeType ||
-    file?.type ||
-    fileObj?.type ||
-    "application/octet-stream";
+  const filename = secretEncrypted
+    ? "encrypted.bin"
+    : options.filename ||
+      options.originalName ||
+      file?.name ||
+      fileObj?.name ||
+      "upload.bin";
+  const contentType = secretEncrypted
+    ? "application/octet-stream"
+    : options.contentType ||
+      options.mimeType ||
+      file?.type ||
+      fileObj?.type ||
+      "application/octet-stream";
   const fileSize = Number(
     options.fileSize ?? options.sizeBytes ?? file?.size ?? fileObj?.size ?? 0,
   );
 
-  const payload = {
-    filename,
-    contentType,
-    fileSize,
-    width: options.width ?? metadata.width ?? null,
-    height: options.height ?? metadata.height ?? null,
-    duration: options.duration ?? metadata.duration ?? null,
-    clientWebpThumbBase64:
-      options.clientWebpThumbBase64 ?? metadata.clientWebpThumbBase64 ?? null,
-    blurhash: options.blurhash ?? metadata.blurhash ?? null,
-    waveform: options.waveform ?? metadata.waveform ?? null,
-    ...(options.messageId ? { messageId: options.messageId } : {}),
-    ...(options.encryptionType ? { encryptionType: options.encryptionType } : {}),
-  };
+  const payload = secretEncrypted
+    ? {
+        filename,
+        contentType,
+        fileSize,
+        width: null,
+        height: null,
+        duration: null,
+        clientWebpThumbBase64: null,
+        blurhash: null,
+        waveform: null,
+        encryptionType: "e2ee",
+        ...(options.messageId ? { messageId: options.messageId } : {}),
+      }
+    : {
+        filename,
+        contentType,
+        fileSize,
+        width: options.width ?? metadata.width ?? null,
+        height: options.height ?? metadata.height ?? null,
+        duration: options.duration ?? metadata.duration ?? null,
+        clientWebpThumbBase64:
+          options.clientWebpThumbBase64 ?? metadata.clientWebpThumbBase64 ?? null,
+        blurhash: options.blurhash ?? metadata.blurhash ?? null,
+        waveform: options.waveform ?? metadata.waveform ?? null,
+        ...(options.messageId ? { messageId: options.messageId } : {}),
+        ...(options.encryptionType ? { encryptionType: options.encryptionType } : {}),
+      };
 
   const res = await apiFetch(`${API_BASE}/api/uploads/presign`, {
     method: "POST",
@@ -633,6 +650,7 @@ export async function uploadAvatarFile(file, options = {}) {
 
 export async function prepareFilesForMessage(files = [], options = {}) {
   const items = Array.isArray(files) ? files : [files];
+  const secretEncrypted = Boolean(options.secretEncrypted);
   const presignedFiles = [];
   const localFiles = [];
   const fileMeta = [];
@@ -645,23 +663,38 @@ export async function prepareFilesForMessage(files = [], options = {}) {
     const isBlob = fileObj instanceof Blob;
 
     let metadata = {};
-    if (isBlob) {
+    if (isBlob && !secretEncrypted) {
       metadata = (await extractMediaPreprocessMetadata(fileObj)) || {};
     }
 
-    const fileOptions = {
-      filename: item.name || fileObj?.name || "upload.bin",
-      contentType: item.type || fileObj?.type || "application/octet-stream",
-      fileSize: item.size ?? fileObj?.size ?? 0,
-      width: item.width ?? metadata.width ?? null,
-      height: item.height ?? metadata.height ?? null,
-      duration: item.duration ?? metadata.duration ?? null,
-      clientWebpThumbBase64:
-        item.clientWebpThumbBase64 ?? metadata.clientWebpThumbBase64 ?? null,
-      blurhash: item.blurhash ?? metadata.blurhash ?? null,
-      waveform: item.waveform ?? metadata.waveform ?? null,
-      ...options,
-    };
+    const fileOptions = secretEncrypted
+      ? {
+          filename: "encrypted.bin",
+          contentType: "application/octet-stream",
+          fileSize: fileObj?.size ?? 0,
+          width: null,
+          height: null,
+          duration: null,
+          clientWebpThumbBase64: null,
+          blurhash: null,
+          waveform: null,
+          encryptionType: "e2ee",
+          secretEncrypted: true,
+          ...(options.messageId ? { messageId: options.messageId } : {}),
+        }
+      : {
+          filename: item.name || fileObj?.name || "upload.bin",
+          contentType: item.type || fileObj?.type || "application/octet-stream",
+          fileSize: item.size ?? fileObj?.size ?? 0,
+          width: item.width ?? metadata.width ?? null,
+          height: item.height ?? metadata.height ?? null,
+          duration: item.duration ?? metadata.duration ?? null,
+          clientWebpThumbBase64:
+            item.clientWebpThumbBase64 ?? metadata.clientWebpThumbBase64 ?? null,
+          blurhash: item.blurhash ?? metadata.blurhash ?? null,
+          waveform: item.waveform ?? metadata.waveform ?? null,
+          ...options,
+        };
 
     let presignRes = null;
     try {
@@ -698,8 +731,11 @@ export async function prepareFilesForMessage(files = [], options = {}) {
         width: fileOptions.width,
         height: fileOptions.height,
         durationSeconds: fileOptions.duration,
-        blurhash: presignRes.blurhash || fileOptions.blurhash || fileOptions.clientWebpThumbBase64,
+        blurhash: secretEncrypted
+          ? null
+          : presignRes.blurhash || fileOptions.blurhash || fileOptions.clientWebpThumbBase64,
         waveform: fileOptions.waveform,
+        ...(secretEncrypted ? { encryptionType: "e2ee" } : {}),
         url: presignRes.downloadUrl || (presignRes.fileId ? `/api/uploads/file/${presignRes.fileId}` : null),
       };
 
@@ -717,9 +753,16 @@ export async function prepareFilesForMessage(files = [], options = {}) {
       width: fileOptions.width,
       height: fileOptions.height,
       durationSeconds: fileOptions.duration,
-      blurhash: fileOptions.blurhash || fileOptions.clientWebpThumbBase64,
+      blurhash: secretEncrypted
+        ? null
+        : fileOptions.blurhash || fileOptions.clientWebpThumbBase64,
       waveform: fileOptions.waveform,
+      ...(secretEncrypted ? { encryptionType: "e2ee" } : {}),
     });
+  }
+
+  if (secretEncrypted && presignedFiles.length > 0 && localFiles.length > 0) {
+    throw new Error("Secret upload transport unavailable for some files.");
   }
 
   return {

@@ -14,6 +14,7 @@ import { CACHE_STORES } from "../../src/utils/cacheDb.js";
 import {
   CHAT_CACHE_VERSION,
   deleteIdbCache,
+  sanitizeMessageForCache,
   writeIdbCache,
 } from "../../src/utils/chatCache.js";
 import {
@@ -28,6 +29,7 @@ import {
   generateSecretChatKeyPair,
 } from "../../src/crypto/secretChat.js";
 import {
+  buildSecretFileManifest,
   decryptSecretChatMessage,
   encryptSecretChatMessage,
 } from "../../src/utils/secretChatMessages.js";
@@ -449,5 +451,194 @@ describe("secretChatMessages", () => {
     const record = await loadSecretChatKeys(CHAT_ID);
     expect(record.epoch).toBe(1);
     expect(record.epochKeys["1"]).toBeTruthy();
+  });
+
+  const manifestFile = (overrides = {}) => ({
+    nonce: "11111111-1111-4111-8111-111111111111",
+    kind: "media",
+    name: "real-photo.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes: 123,
+    width: 10,
+    height: 20,
+    keyB64: "a2V5MQ==",
+    fileNonceB64: "bm9uY2Ux",
+    chunkSize: 1048576,
+    ...overrides,
+  });
+
+  const serverFile = (overrides = {}) => ({
+    id: "file-1",
+    kind: "document",
+    name: "encrypted.bin",
+    mimeType: "application/octet-stream",
+    sizeBytes: 999,
+    width: null,
+    height: null,
+    durationSeconds: null,
+    url: "/api/uploads/file/file-1",
+    ...overrides,
+  });
+
+  test("a text+file manifest decrypts to the caption and merged files with descriptors", async () => {
+    await seedRecord(keys);
+    const entry = manifestFile();
+    const manifest = buildSecretFileManifest({ text: "look at this", files: [entry] });
+    expect(JSON.parse(manifest)).toMatchObject({
+      type: "file",
+      text: "look at this",
+      files: [entry],
+    });
+    const envelope = await encryptSecretChatMessage(CHAT_ID, manifest);
+    const result = await decryptSecretChatMessage(secretChat(), {
+      ...secretRow(envelope, "file-text-1"),
+      files: [serverFile()],
+    });
+    expect(result).not.toBeNull();
+    expect(result.body).toBe("look at this");
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]).toMatchObject({
+      id: "file-1",
+      name: "real-photo.jpg",
+      mimeType: "image/jpeg",
+      kind: "media",
+      width: 10,
+      height: 20,
+      sizeBytes: 999,
+      _secretFile: {
+        keyB64: "a2V5MQ==",
+        fileNonceB64: "bm9uY2Ux",
+        chunkSize: 1048576,
+      },
+    });
+  });
+
+  test("remote merge matches manifest entries to server files by storageKey, not order", async () => {
+    await seedRecord(keys);
+    const entryA = manifestFile({
+      nonce: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      storageKey: "key-a",
+      name: "a.jpg",
+      keyB64: "a2V5QQ==",
+      fileNonceB64: "bm9uY2Vh",
+    });
+    const entryB = manifestFile({
+      nonce: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      storageKey: "key-b",
+      name: "b.jpg",
+      keyB64: "a2V5Qg==",
+      fileNonceB64: "bm9uY2Vi",
+    });
+    const envelope = await encryptSecretChatMessage(
+      CHAT_ID,
+      buildSecretFileManifest({ text: "", files: [entryA, entryB] }),
+    );
+    const result = await decryptSecretChatMessage(secretChat(), {
+      ...secretRow(envelope, "file-remote-1"),
+      files: [
+        serverFile({ id: "file-b", storageKey: "key-b" }),
+        serverFile({ id: "file-a", storageKey: "key-a" }),
+      ],
+    });
+    expect(result.body).toBe("");
+    expect(result.files[0]).toMatchObject({
+      id: "file-b",
+      name: "b.jpg",
+      _secretFile: { keyB64: "a2V5Qg==", fileNonceB64: "bm9uY2Vi" },
+    });
+    expect(result.files[1]).toMatchObject({
+      id: "file-a",
+      name: "a.jpg",
+      _secretFile: { keyB64: "a2V5QQ==", fileNonceB64: "bm9uY2Vh" },
+    });
+  });
+
+  test("local merge without storageKeys matches manifest entries by index", async () => {
+    await seedRecord(keys);
+    const entryA = manifestFile({ name: "first.jpg", keyB64: "a2V5MQ==" });
+    const entryB = manifestFile({
+      nonce: "22222222-2222-4222-8222-222222222222",
+      name: "second.jpg",
+      keyB64: "a2V5Mg==",
+      fileNonceB64: "bm9uY2Uy",
+    });
+    const envelope = await encryptSecretChatMessage(
+      CHAT_ID,
+      buildSecretFileManifest({ text: "two", files: [entryA, entryB] }),
+    );
+    const result = await decryptSecretChatMessage(secretChat(), {
+      ...secretRow(envelope, "file-local-1"),
+      files: [serverFile({ id: "f-first" }), serverFile({ id: "f-second" })],
+    });
+    expect(result.files[0]).toMatchObject({
+      name: "first.jpg",
+      _secretFile: { keyB64: "a2V5MQ==" },
+    });
+    expect(result.files[1]).toMatchObject({
+      name: "second.jpg",
+      _secretFile: { keyB64: "a2V5Mg==", fileNonceB64: "bm9uY2Uy" },
+    });
+  });
+
+  test("count mismatch attaches no _secretFile descriptor", async () => {
+    await seedRecord(keys);
+    const envelope = await encryptSecretChatMessage(
+      CHAT_ID,
+      buildSecretFileManifest({
+        text: "mismatch",
+        files: [manifestFile(), manifestFile({ name: "extra.jpg" })],
+      }),
+    );
+    const result = await decryptSecretChatMessage(secretChat(), {
+      ...secretRow(envelope, "file-mismatch-1"),
+      files: [serverFile()],
+    });
+    expect(result).not.toBeNull();
+    expect(result.body).toBe("mismatch");
+    expect(result.files).toHaveLength(1);
+    expect(result.files[0]._secretFile).toBeUndefined();
+  });
+
+  test("a voice manifest restores kind and waveform on the merged file", async () => {
+    await seedRecord(keys);
+    const envelope = await encryptSecretChatMessage(
+      CHAT_ID,
+      buildSecretFileManifest({
+        text: "",
+        files: [
+          manifestFile({
+            kind: "voice",
+            name: "voice.webm",
+            mimeType: "audio/webm",
+            width: undefined,
+            height: undefined,
+            durationSeconds: 7,
+            waveform: "waveform-payload",
+          }),
+        ],
+      }),
+    );
+    const result = await decryptSecretChatMessage(secretChat(), {
+      ...secretRow(envelope, "file-voice-1"),
+      files: [serverFile({ id: "voice-1" })],
+    });
+    expect(result.files[0]).toMatchObject({
+      kind: "voice",
+      mimeType: "audio/webm",
+      waveform: "waveform-payload",
+      durationSeconds: 7,
+      _secretFile: { keyB64: "a2V5MQ==" },
+    });
+  });
+
+  test("cache sanitization strips _secretFile descriptors", () => {
+    const sanitized = sanitizeMessageForCache({
+      id: "file-cache-1",
+      body: "hi",
+      files: [
+        serverFile({ _secretFile: { keyB64: "a2V5MQ==", fileNonceB64: "bm9uY2Ux", chunkSize: 1 } }),
+      ],
+    });
+    expect(sanitized.files[0]._secretFile).toBeUndefined();
   });
 });

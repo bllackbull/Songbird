@@ -177,6 +177,103 @@ const receiveSeq = (chatId, epoch, seq, sender, rowId) =>
     }
   });
 
+export function buildSecretFileManifest({ text = "", files = [] } = {}) {
+  return JSON.stringify({
+    type: "file",
+    text: typeof text === "string" ? text : String(text ?? ""),
+    files: (Array.isArray(files) ? files : []).map((file) => ({
+      nonce: file?.nonce,
+      storageKey: file?.storageKey,
+      kind: file?.kind,
+      name: file?.name,
+      mimeType: file?.mimeType,
+      sizeBytes: file?.sizeBytes,
+      width: file?.width,
+      height: file?.height,
+      durationSeconds: file?.durationSeconds,
+      waveform: file?.waveform,
+      keyB64: file?.keyB64,
+      fileNonceB64: file?.fileNonceB64,
+      chunkSize: file?.chunkSize,
+    })),
+  });
+}
+
+const serverStorageKey = (file) =>
+  String(
+    file?.storageKey || file?.storage_key || file?.storedName || file?.stored_name || "",
+  );
+
+const MANIFEST_OVERRIDE_FIELDS = [
+  "name",
+  "mimeType",
+  "width",
+  "height",
+  "durationSeconds",
+  "waveform",
+  "kind",
+];
+
+// Merge manifest metadata onto server files. Remote entries match by exact
+// storageKey; entries without one match by index. A count mismatch (or an
+// unmatched storageKey) leaves files without a descriptor — never cross-match.
+const mergeSecretFileManifest = (message, manifest) => {
+  const serverFiles = Array.isArray(message?.files) ? message.files : [];
+  const entries = Array.isArray(manifest?.files) ? manifest.files : [];
+  const text = typeof manifest?.text === "string" ? manifest.text : "";
+  const stripDescriptor = (file) => {
+    if (!file || typeof file !== "object") return file;
+    const { _secretFile: _ignored, ...rest } = file;
+    return rest;
+  };
+  if (entries.length !== serverFiles.length) {
+    return { ...message, body: text, files: serverFiles.map(stripDescriptor) };
+  }
+  const used = new Set();
+  const files = serverFiles.map((file, index) => {
+    let entryIndex = -1;
+    const key = serverStorageKey(file);
+    if (key) {
+      entryIndex = entries.findIndex(
+        (entry, entryIdx) =>
+          !used.has(entryIdx) &&
+          entry &&
+          typeof entry === "object" &&
+          entry.storageKey &&
+          String(entry.storageKey) === key,
+      );
+    }
+    if (entryIndex < 0) {
+      const candidate = entries[index];
+      if (
+        candidate &&
+        typeof candidate === "object" &&
+        !candidate.storageKey &&
+        !used.has(index)
+      ) {
+        entryIndex = index;
+      }
+    }
+    if (entryIndex < 0 || !entries[entryIndex]) return stripDescriptor(file);
+    used.add(entryIndex);
+    const entry = entries[entryIndex];
+    const merged = stripDescriptor(file);
+    if (!merged || typeof merged !== "object") return merged;
+    for (const field of MANIFEST_OVERRIDE_FIELDS) {
+      if (entry[field] !== undefined) merged[field] = entry[field];
+    }
+    if (typeof entry.keyB64 === "string" && typeof entry.fileNonceB64 === "string") {
+      merged._secretFile = {
+        keyB64: entry.keyB64,
+        fileNonceB64: entry.fileNonceB64,
+        chunkSize: entry.chunkSize,
+      };
+    }
+    return merged;
+  });
+  return { ...message, body: text, files };
+};
+
 // Control envelopes carry JSON with a `type` field; ordinary messages carry
 // the bare plaintext. Non-JSON text that starts with "{" stays a message.
 const isControlPayload = (plaintext) => {
@@ -242,11 +339,16 @@ export async function decryptSecretChatMessage(chat, message) {
     // Keys missing or no retained key opens the row: show the envelope as-is.
     if (!opened) return message;
     const control = isControlPayload(opened.plaintext);
+    let fileManifest = null;
     if (control) {
-      if (control.type === "rekey") {
-        await adoptEpoch(chatId, record, Number(control.epoch));
+      if (control.type === "file") {
+        fileManifest = control;
+      } else {
+        if (control.type === "rekey") {
+          await adoptEpoch(chatId, record, Number(control.epoch));
+        }
+        return null;
       }
-      return null;
     }
     if (
       !(await receiveSeq(
@@ -264,6 +366,7 @@ export async function decryptSecretChatMessage(chat, message) {
     if (opened.epoch === Number(record.epoch || 0)) {
       await maybeRekeySecretChat(chatId);
     }
+    if (fileManifest) return mergeSecretFileManifest(message, fileManifest);
     return { ...message, body: opened.plaintext };
   } catch {
     return message || null;
