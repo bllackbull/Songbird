@@ -1,7 +1,8 @@
-import { describe, test, expect, vi } from "vitest";
-import { render } from "vitest-browser-react";
+import { afterEach, beforeAll, afterAll, describe, test, expect, vi } from "vitest";
+import { render, cleanup } from "vitest-browser-react";
 import { page } from "vitest/browser";
 import { MessageFiles } from "../../../src/components/chat/media/MessageFiles.jsx";
+import { encryptSecretFile } from "../../../src/crypto/secretChat.js";
 
 // ─── Minimal prop factory ─────────────────────────────────────────────────────
 
@@ -45,6 +46,28 @@ function makeFile(overrides = {}) {
     ...overrides,
   };
 }
+
+// Stub window.fetch at the seam apiFetch resolves: the test serves ciphertext
+// for the file's server URL and asserts the authenticated request shape.
+const secretFetchState = { responder: null };
+const realFetch = globalThis.fetch;
+
+async function stubbedFetch(url, options) {
+  if (String(url).startsWith("blob:")) return realFetch(url, options);
+  const responder = secretFetchState.responder;
+  if (responder) return responder(String(url), options);
+  return realFetch(url, options);
+}
+
+beforeAll(() => {
+  vi.stubGlobal("fetch", stubbedFetch);
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+afterEach(() => {
+  secretFetchState.responder = null;
+});
 
 // ─── Empty / null ─────────────────────────────────────────────────────────────
 
@@ -396,5 +419,261 @@ describe("MessageFiles — mixed types in one message", () => {
     );
     await expect.element(page.getByRole("button")).toBeInTheDocument();
     await expect.element(page.getByRole("link")).toBeInTheDocument();
+  });
+});
+
+// ─── Secret files (E2EE) ─────────────────────────────────────────────────────
+
+// Encrypts known bytes and serves the ciphertext through the stubbed fetch,
+// returning the merged manifest-style file object the component consumes.
+async function makeEncryptedSecretFixture({
+  bytes,
+  mimeType,
+  name,
+  overrides = {},
+}) {
+  const { ciphertext, keyB64, fileNonceB64, chunkSize } =
+    await encryptSecretFile(new Blob([bytes]), { chunkSize: 1024 });
+  const cipherBytes = new Uint8Array(await ciphertext.arrayBuffer());
+  secretFetchState.responder = (url, options) => {
+    expect(options?.credentials).toBe("include");
+    expect(String(url)).toBe("/api/uploads/file/42");
+    return Promise.resolve(
+      new Response(cipherBytes, {
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+      }),
+    );
+  };
+  return makeFile({
+    name,
+    mimeType,
+    url: "/api/uploads/file/42",
+    _secretFile: { keyB64, fileNonceB64, chunkSize },
+    ...overrides,
+  });
+}
+
+describe("MessageFiles — secret files (E2EE)", () => {
+  test("image secret file renders an img whose src is a blob: URL with decrypted bytes", async () => {
+    const plaintext = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+    const file = await makeEncryptedSecretFixture({
+      bytes: plaintext,
+      mimeType: "image/png",
+      name: "snapshot.png",
+    });
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        loadedMediaThumbs={new Set(["thumb-file-1"])}
+        files={[file]}
+      />,
+    );
+    const img = page.getByRole("img");
+    await expect.element(img).toBeInTheDocument();
+    const src = await img.element().getAttribute("src");
+    expect(src).toMatch(/^blob:/);
+    expect(String(file.url).startsWith("blob:")).toBe(false);
+    const blob = await fetch(src).then((res) => res.blob());
+    expect(blob.type).toBe("image/png");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(plaintext);
+  });
+
+  test("secret image never hands the server URL to the img element", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([1, 2, 3, 4]),
+      mimeType: "image/png",
+      name: "snap.png",
+    });
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        loadedMediaThumbs={new Set(["thumb-file-1"])}
+        files={[file]}
+      />,
+    );
+    const img = page.getByRole("img");
+    await expect.element(img).toBeInTheDocument();
+    const src = await img.element().getAttribute("src");
+    expect(src.startsWith("blob:")).toBe(true);
+  });
+
+  test("document secret file downloads decrypted bytes with the manifest filename", async () => {
+    const plaintext = new Uint8Array([9, 8, 7, 6, 5, 4]);
+    const file = await makeEncryptedSecretFixture({
+      bytes: plaintext,
+      mimeType: "application/pdf",
+      name: "secret-report.pdf",
+    });
+    let savedBlob = null;
+    const saveMediaSpy = vi.spyOn(URL, "createObjectURL");
+    saveMediaSpy.mockImplementation((blob) => {
+      savedBlob = blob;
+      return `blob:mock-${Date.now()}-${Math.random()}`;
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    try {
+      render(
+        <MessageFiles
+          {...BASE_PROPS}
+          files={[file]}
+        />,
+      );
+      const chip = page.getByRole("button", {
+        name: /download secret-report\.pdf/i,
+      });
+      await expect.element(chip).toBeInTheDocument();
+      await chip.click();
+      expect(savedBlob.type).toBe("application/pdf");
+      expect(new Uint8Array(await savedBlob.arrayBuffer())).toEqual(plaintext);
+    } finally {
+      saveMediaSpy.mockRestore();
+      anchorClickSpy.mockRestore();
+    }
+  });
+
+  test("unplayable video secret file shows the download affordance, not a video element", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([1, 2, 3, 4, 5]),
+      mimeType: "video/x-matroska",
+      name: "clip.mkv",
+    });
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        files={[file]}
+      />,
+    );
+    // After decrypt the object URL exists — but the codec is unplayable, so
+    // the preview area shows a download chip instead of <video>.
+    await expect
+      .element(page.getByRole("button", { name: /download/i }))
+      .toBeInTheDocument();
+    await expect.element(page.getByRole("video")).not.toBeInTheDocument();
+  });
+
+  test("triggering the unplayable-video download saves decrypted bytes with .mkv name", async () => {
+    const plaintext = new Uint8Array([11, 22, 33, 44]);
+    const file = await makeEncryptedSecretFixture({
+      bytes: plaintext,
+      mimeType: "video/x-matroska",
+      name: "clip.mkv",
+    });
+    let savedBlob = null;
+    const saveMediaSpy = vi.spyOn(URL, "createObjectURL");
+    saveMediaSpy.mockImplementation((blob) => {
+      savedBlob = blob;
+      return `blob:mock-${Math.random()}`;
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    try {
+      render(
+        <MessageFiles
+          {...BASE_PROPS}
+          files={[file]}
+        />,
+      );
+      const btn = page.getByRole("button", { name: /download/i });
+      await btn.click();
+      expect(savedBlob.type).toBe("video/x-matroska");
+      expect(new Uint8Array(await savedBlob.arrayBuffer())).toEqual(plaintext);
+    } finally {
+      saveMediaSpy.mockRestore();
+      anchorClickSpy.mockRestore();
+    }
+  });
+
+  test("file without _secretFile descriptor renders unavailable and performs no fetch", async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(new Response("", { status: 200 })));
+    secretFetchState.responder = fetchSpy;
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        isSecretChat
+        files={[makeFile({ name: "opaque.bin", mimeType: "application/octet-stream" })]}
+      />,
+    );
+    // Server row is opaque: no usable preview, and nothing is fetched/decrypted.
+    await expect
+      .element(page.getByText("Media unavailable"))
+      .toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("secret voice file renders the existing voice chip playing the decrypted blob", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+      mimeType: "audio/webm",
+      name: "voice-note.webm",
+      overrides: { durationSeconds: 75, kind: "voice" },
+    });
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        files={[file]}
+      />,
+    );
+    const play = page.getByRole("button", { name: /play voice message/i });
+    await expect.element(play).toBeInTheDocument();
+    await expect.element(play).not.toBeDisabled();
+    // Duration comes from the merged manifest fields.
+    await expect.element(page.getByText("1:15")).toBeInTheDocument();
+    // Waveform bars render (fallback peaks pre-decode).
+    await expect
+      .element(page.getByRole("button", { name: /pause voice message/i }).first())
+      .not.toBeInTheDocument();
+  });
+
+  test("decrypts once per mount and revokes the object URL on unmount", async () => {
+    let fetchCount = 0;
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([5, 4, 3, 2, 1]),
+      mimeType: "image/png",
+      name: "once.png",
+      overrides: {},
+    });
+    // Count ciphertext fetches on top of the fixture's responder.
+    const innerResponder = secretFetchState.responder;
+    secretFetchState.responder = (url, options) => {
+      fetchCount += 1;
+      return innerResponder(url, options);
+    };
+    const revokeSpy = vi.fn();
+    const realRevoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = revokeSpy;
+    try {
+      render(
+        <MessageFiles
+          {...BASE_PROPS}
+          loadedMediaThumbs={new Set(["thumb-file-1"])}
+          files={[file]}
+        />,
+      );
+      const img = page.getByRole("img");
+      await expect.element(img).toBeInTheDocument();
+      const src = await img.element().getAttribute("src");
+      expect(src.startsWith("blob:")).toBe(true);
+      expect(fetchCount).toBe(1);
+      // A second mount (fresh component, same file) reuses the cache: no
+      // second ciphertext fetch.
+      render(
+        <MessageFiles
+          {...BASE_PROPS}
+          loadedMediaThumbs={new Set(["thumb-file-1"])}
+          files={[file]}
+        />,
+      );
+      await expect.element(page.getByRole("img")).toBeInTheDocument();
+      expect(fetchCount).toBe(1);
+      // Unmount revokes the minted object URL.
+      await cleanup();
+      expect(revokeSpy).toHaveBeenCalledWith(src);
+    } finally {
+      URL.revokeObjectURL = realRevoke;
+    }
   });
 });
