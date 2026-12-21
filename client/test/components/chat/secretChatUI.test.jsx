@@ -133,7 +133,7 @@ const seedChatList = async (chatOverrides = {}) => {
 
 // XHR stub for the messages/upload POST and presigned PUTs: upload progress
 // uses XHR in ChatPage/chatApi, so fetch stubbing alone cannot capture them.
-const stubUploadXhr = ({ postStatuses = [201] } = {}) => {
+const stubUploadXhr = ({ postStatuses = [201], responseFiles = null } = {}) => {
   const captured = [];
   const putBodies = [];
   let postCount = 0;
@@ -160,7 +160,10 @@ const stubUploadXhr = ({ postStatuses = [201] } = {}) => {
       this.status = status;
       this.responseText = JSON.stringify(
         status < 300
-          ? { id: "77777777-7777-4777-8777-777777777777", files: [] }
+          ? {
+              id: "77777777-7777-4777-8777-777777777777",
+              files: responseFiles ?? [],
+            }
           : {},
       );
       queueMicrotask(() => this.onload?.());
@@ -950,6 +953,60 @@ describe("secret chat UI states and restrictions", () => {
         encryptionType: "e2ee",
       }),
     );
+  });
+
+  test("sender previews a sent secret document from the upload response, without waiting for the server echo", async () => {
+    // Regression: the upload success transition replaced the optimistic
+    // row's files with the server's opaque response row (encrypted.bin, no
+    // _secretFile descriptor), so the sender saw "Media unavailable" until
+    // (sometimes) the SSE echo refresh replaced the row with the decrypted
+    // server row. The sender already knows the descriptor locally.
+    const api = stubApi();
+    const xhr = stubUploadXhr({
+      responseFiles: [
+        {
+          id: "88888888-8888-4888-8888-888888888888",
+          name: "encrypted.bin",
+          originalName: "encrypted.bin",
+          mimeType: "application/octet-stream",
+          sizeBytes: 999,
+          url: "/api/uploads/messages/enc-1.enc",
+          storageKey: "uploads/enc-1.enc",
+        },
+      ],
+    });
+    stubPresign(api);
+    // Serve the ciphertext captured from the presigned PUT back on the
+    // file URL so the sender-side decrypt preview can succeed.
+    api.fetchMock.mockImplementation(async (_url, _options = {}) => {
+      const url = String(_url || "");
+      if (url.includes("/api/uploads/presign")) {
+        return jsonRes({
+          type: "remote",
+          uploadUrl: "https://storage.example/put?sig=1",
+          storageKey: "uploads/enc-1.enc",
+          fileId: "88888888-8888-4888-8888-888888888888",
+        });
+      }
+      if (url.includes("/api/uploads/messages/enc-1.enc")) {
+        const cipher = xhr.putBodies()[0];
+        return new Response(cipher, { status: 200 });
+      }
+      return api.defaultRoute(_url);
+    });
+    await seedRecord(keys);
+    await openSecretChat();
+
+    await attachDocumentFile();
+    await page.getByPlaceholder("Type a message").fill("for your eyes");
+    await page.getByRole("button", { name: /send message/i }).click();
+
+    await vi.waitFor(() => expect(xhr.posts().length).toBe(1));
+    await expect
+      .element(page.getByRole("button", { name: /download hello\.txt/i }))
+      .toBeInTheDocument();
+    expect(page.getByText("Media unavailable").elements().length).toBe(0);
+    expect(page.getByText("encrypted.bin").elements().length).toBe(0);
   });
 
   test("ambiguous first attempt retries the identical envelope without re-presigning or burning a sequence", async () => {

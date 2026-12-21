@@ -4714,6 +4714,37 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       });
 
       const serverId = data?.id || data?._serverId || null;
+      // Secret sends: the server's response rows are opaque (encrypted.bin,
+      // no descriptor), so swapping them in verbatim makes the sender's own
+      // row render "Media unavailable" until the decrypted server echo
+      // replaces it. The sender already holds each file's descriptor and
+      // manifest fields in _secretPrepared — merge them onto the response
+      // rows (same fields mergeSecretFileManifest applies for receivers).
+      const secretCipherItems =
+        pendingMessage?._secretPrepared?.cipherItems || null;
+      const decorateSecretResponseFiles = (list) =>
+        !secretCipherItems
+          ? list
+          : list.map((file, idx) => {
+              const ci = secretCipherItems[idx];
+              if (!ci) return file;
+              return {
+                ...file,
+                kind: ci.kind,
+                name: ci.name,
+                mimeType: ci.mimeType,
+                sizeBytes: ci.sizeBytes,
+                width: ci.width,
+                height: ci.height,
+                durationSeconds: ci.durationSeconds,
+                waveform: ci.waveform ?? file.waveform,
+                _secretFile: {
+                  keyB64: ci.keyB64,
+                  fileNonceB64: ci.fileNonceB64,
+                  chunkSize: ci.chunkSize,
+                },
+              };
+            });
 
       if (isTargetActive) {
         setMessages((prev) => {
@@ -4752,7 +4783,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
                     _uploadProgress: keepPendingUntilServerEcho ? 100 : null,
                     expiresAt: calculatedExpiresAt || msg.expiresAt || null,
                     files: responseFiles
-                      ? responseFiles
+                      ? decorateSecretResponseFiles(responseFiles)
                       : (msg.files || []).map((file) => ({
                           ...file,
                           expiresAt: calculatedExpiresAt || file?.expiresAt || file?.expires_at || null,
@@ -4774,25 +4805,45 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           const pendingDate = parseServerDate(createdAt);
           const pendingDayKey = `${pendingDate.getFullYear()}-${pendingDate.getMonth()}-${pendingDate.getDate()}`;
           const pendingBody = String(pendingMessage?.body || "").trim();
-          const messageFiles = (responseFiles || files).map((file) => ({
-            id: file.id,
-            _localId: file._localId || file.id,
-            kind: file.kind,
-            name: file.name || file.original_name || file.originalName || "",
-            mimeType: file.mimeType || file.mime_type || "",
-            sizeBytes: file.sizeBytes || file.size_bytes || 0,
-            width: Number.isFinite(Number(file.width ?? file.width_px)) ? Number(file.width ?? file.width_px) : null,
-            height: Number.isFinite(Number(file.height ?? file.height_px)) ? Number(file.height ?? file.height_px) : null,
-            durationSeconds: Number.isFinite(Number(file.durationSeconds ?? file.duration_seconds))
-              ? Number(file.durationSeconds ?? file.duration_seconds)
-              : null,
-            expiresAt: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
-            expires_at: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
-            url: file.url || null,
-            processing:
-              keepPendingUntilServerEcho &&
-              String(file?.mimeType || file?.mime_type || "").toLowerCase().startsWith("video/"),
-          }));
+          // Same opaque-row decoration as the in-place transition above,
+          // applied only to server rows (local pending files render from
+          // their plaintext blob and must not gain a fetch descriptor).
+          const decoratedSourceFiles = responseFiles
+            ? decorateSecretResponseFiles(responseFiles)
+            : files;
+          const messageFiles = decoratedSourceFiles.map((file, fileIndex) => {
+            const decorated = file;
+            const ci = responseFiles ? secretCipherItems?.[fileIndex] : null;
+            return {
+              id: file.id,
+              _localId: file._localId || file.id,
+              kind: decorated.kind || file.kind,
+              name: decorated.name || file.name || file.original_name || file.originalName || "",
+              mimeType: decorated.mimeType || file.mimeType || file.mime_type || "",
+              sizeBytes: decorated.sizeBytes || file.sizeBytes || file.size_bytes || 0,
+              width: Number.isFinite(Number(decorated.width ?? file.width ?? file.width_px)) ? Number(decorated.width ?? file.width ?? file.width_px) : null,
+              height: Number.isFinite(Number(decorated.height ?? file.height ?? file.height_px)) ? Number(decorated.height ?? file.height ?? file.height_px) : null,
+              durationSeconds: Number.isFinite(Number(decorated.durationSeconds ?? file.durationSeconds ?? file.duration_seconds))
+                ? Number(decorated.durationSeconds ?? file.durationSeconds ?? file.duration_seconds)
+                : null,
+              expiresAt: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
+              expires_at: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
+              url: file.url || null,
+              ...(ci
+                ? {
+                    waveform: ci.waveform ?? file.waveform ?? null,
+                    _secretFile: {
+                      keyB64: ci.keyB64,
+                      fileNonceB64: ci.fileNonceB64,
+                      chunkSize: ci.chunkSize,
+                    },
+                  }
+                : {}),
+              processing:
+                keepPendingUntilServerEcho &&
+                String(file?.mimeType || file?.mime_type || "").toLowerCase().startsWith("video/"),
+            };
+          });
           return [
             ...prev,
             {

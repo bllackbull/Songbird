@@ -36,6 +36,15 @@ const BASE_PROPS = {
 const VALID_IMG =
   "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
+// 1-frame 16×16 black mp4 (ffmpeg lavfi) — real bytes so the inline <video>
+// does not hit its decode-error fallback before the click assertion runs.
+const TINY_MP4 = Uint8Array.from(
+  atob(
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAABltZGF0AAAADWWIhAAV//7Up5ljnkcAAAMVbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAj90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAG3bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABYm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAASJzdGJsAAAAvnN0c2QAAAAAAAAAAQAAAK5hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAANGF2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADAAg8SJZYAQAGaOvgTSyL/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAACIAAAAiAAAABhzdHRzAAAAAAAAAAEAAAABAABAAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAAAAEAAAAUc3RzegAAAAAAAAARAAAAAQAAABRzdGNvAAAAAAAAAAEAAAAwAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDA=",
+  ),
+  (c) => c.charCodeAt(0),
+);
+
 function makeFile(overrides = {}) {
   return {
     id: "file-1",
@@ -525,6 +534,11 @@ describe("MessageFiles — secret files (E2EE)", () => {
         name: /download secret-report\.pdf/i,
       });
       await expect.element(chip).toBeInTheDocument();
+      // Matches the normal document chip: file icon at rest, download on hover.
+      const svgs = chip.element().querySelectorAll("svg");
+      expect(svgs.length).toBe(2);
+      expect(svgs[0].getAttribute("class")).toContain("group-hover:opacity-0");
+      expect(svgs[1].getAttribute("class")).toContain("group-hover:opacity-100");
       await chip.click();
       expect(savedBlob.type).toBe("application/pdf");
       expect(new Uint8Array(await savedBlob.arrayBuffer())).toEqual(plaintext);
@@ -626,6 +640,80 @@ describe("MessageFiles — secret files (E2EE)", () => {
     await expect
       .element(page.getByRole("button", { name: /pause voice message/i }).first())
       .not.toBeInTheDocument();
+  });
+
+  test("media secret image opens the focused media view with the decrypted blob URL", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]),
+      mimeType: "image/png",
+      name: "photo.png",
+      overrides: { kind: "media" },
+    });
+    const openFocusMedia = vi.fn();
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        openFocusMedia={openFocusMedia}
+        files={[file]}
+      />,
+    );
+    const img = page.getByRole("img");
+    await expect.element(img).toBeInTheDocument();
+    // No gap between the image and its frame: the button wrapper must not
+    // add padding/strut space and the img must fill the wrapper width.
+    const btnEl = page.getByRole("button").element();
+    expect(btnEl.className).toContain("p-0");
+    expect(btnEl.className).toContain("leading-none");
+    expect(img.element().className).toContain("w-full");
+    await img.click();
+    expect(openFocusMedia).toHaveBeenCalledTimes(1);
+    const arg = openFocusMedia.mock.calls[0][0];
+    expect(arg.type).toBe("image");
+    expect(arg.url).toMatch(/^blob:/);
+    expect(arg.downloadUrl).toBe(arg.url);
+    expect(arg.name).toBe("photo.png");
+  });
+
+  test("media secret video opens the focused media view with the decrypted blob URL", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: TINY_MP4,
+      mimeType: "video/mp4",
+      name: "clip.mp4",
+      overrides: { kind: "media" },
+    });
+    const openFocusMedia = vi.fn();
+    render(
+      <MessageFiles
+        {...BASE_PROPS}
+        openFocusMedia={openFocusMedia}
+        files={[file]}
+      />,
+    );
+    const btn = page.getByRole("button", { name: /open video/i });
+    await expect.element(btn).toBeInTheDocument();
+    await btn.click();
+    expect(openFocusMedia).toHaveBeenCalledTimes(1);
+    const arg = openFocusMedia.mock.calls[0][0];
+    expect(arg.type).toBe("video");
+    expect(arg.url).toMatch(/^blob:/);
+    expect(arg.name).toBe("clip.mp4");
+  });
+
+  test("document secret image shows a download chip, not an inline image", async () => {
+    const file = await makeEncryptedSecretFixture({
+      bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]),
+      mimeType: "image/png",
+      name: "scan.png",
+      overrides: { kind: "document" },
+    });
+    render(<MessageFiles {...BASE_PROPS} files={[file]} />);
+    // Wait out the decrypting state so the assertion runs on the final render.
+    await expect.element(page.getByText("Decrypting...")).toBeInTheDocument();
+    await expect.element(page.getByText("Decrypting...")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: /download scan\.png/i }))
+      .toBeInTheDocument();
+    await expect.element(page.getByRole("img")).not.toBeInTheDocument();
   });
 
   test("decrypts once per mount and revokes the object URL on unmount", async () => {
