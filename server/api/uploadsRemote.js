@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import rateLimit from "express-rate-limit";
 import { storageEncryption as defaultStorageEncryption } from "../lib/storageEncryption.js";
 import { dbKnex } from "../db/knex.js";
@@ -1074,6 +1076,22 @@ export function registerRemoteUploadRoutes(app, deps) {
 
           if (file.mime_type) res.type(file.mime_type);
           return res.send(decrypted);
+        }
+
+        if (encType === "e2ee") {
+          // Same credentialed-fetch CORS constraint as uploads.js: proxy the
+          // ciphertext through this authenticated endpoint, never redirect.
+          const fetchImpl = deps.fetch || globalThis.fetch;
+          const resp = await fetchImpl(downloadUrl);
+          if (!resp?.ok) return res.status(502).end();
+          if (file.mime_type) res.type(file.mime_type);
+          if (resp.body) {
+            try {
+              await pipeline(Readable.fromWeb(resp.body), res);
+            } catch (_) {}
+            return;
+          }
+          return res.send(Buffer.from(await resp.arrayBuffer()));
         }
 
         return res.redirect(302, downloadUrl);

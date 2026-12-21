@@ -18,7 +18,7 @@ const FILE_ROW = {
   chat_id: CHAT_ID,
 };
 
-function buildApp({ session = null, isMemberResult = true, rows = null, storageProvider = null } = {}) {
+function buildApp({ session = null, isMemberResult = true, rows = null, storageProvider = null, fetchImpl = null } = {}) {
   const uploadRootDir = fs.mkdtempSync(
     path.join(os.tmpdir(), "songbird-access-"),
   );
@@ -45,6 +45,7 @@ function buildApp({ session = null, isMemberResult = true, rows = null, storageP
       getDecryptedFileSize: () => 11,
     },
     storageProvider,
+    fetchImpl,
   });
 
   const app = express();
@@ -147,6 +148,36 @@ describe("GET /api/uploads/messages/:storedName access control", () => {
       `uploads/messages/${STORED_NAME}`,
       { expiresIn: 300, forcePresigned: true },
     );
+  });
+
+  it("proxies e2ee remote ciphertext instead of redirecting (credentialed fetch cannot read the cross-origin redirect)", async () => {
+    const getDownloadUrl = vi.fn(async () => "https://signed.example.com/photo?sig=abc");
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      arrayBuffer: async () => new TextEncoder().encode("ciphertext-bytes").buffer,
+    }));
+    const built = buildApp({
+      session: { id: "user-b" },
+      rows: [
+        {
+          ...FILE_ROW,
+          storage_driver: "remote",
+          encryption_type: "e2ee",
+          storage_key: `uploads/messages/${STORED_NAME}`,
+        },
+      ],
+      storageProvider: { type: "remote", getDownloadUrl },
+      fetchImpl,
+    });
+    uploadRootDir = built.uploadRootDir;
+
+    const res = await request(built.app)
+      .get(`/api/uploads/messages/${STORED_NAME}`)
+      .set("Cookie", ["sid=user-b"]);
+
+    expect(res.status).toBe(200);
+    expect(res.body.toString()).toBe("ciphertext-bytes");
+    expect(fetchImpl).toHaveBeenCalledWith("https://signed.example.com/photo?sig=abc");
   });
 
   it("redirects download requests with an attachment disposition in the presigned URL", async () => {

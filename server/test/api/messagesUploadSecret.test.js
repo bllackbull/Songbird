@@ -385,7 +385,7 @@ describe("POST /api/messages/upload secret e2ee branch", () => {
     });
   });
 
-  test("download of an e2ee remote row redirects without server-side decryption", async () => {
+  test("download of an e2ee remote row proxies ciphertext without server-side decryption", async () => {
     const provider = new RemoteStorageProvider({
       STORAGE_BUCKET: "test-bucket",
       STORAGE_REGION: "us-east-1",
@@ -394,7 +394,10 @@ describe("POST /api/messages/upload secret e2ee branch", () => {
     });
     const getDownloadUrl = vi.fn(async (key) => `https://cdn.example.com/${key}`);
     provider.getDownloadUrl = getDownloadUrl;
-    const fetchImpl = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }));
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      arrayBuffer: async () => new TextEncoder().encode("ciphertext-bytes").buffer,
+    }));
     const fileRecord = {
       id: "file-e2ee-1",
       chat_id: SECRET_CHAT_ID,
@@ -418,9 +421,9 @@ describe("POST /api/messages/upload secret e2ee branch", () => {
       .get(`/api/uploads/file/${fileRecord.id}`)
       .set("Cookie", [cookie]);
 
-    expect(res.status).toBe(302);
-    expect(res.headers.location).toBe("https://cdn.example.com/uploads/messages/abc123.enc");
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body.toString()).toBe("ciphertext-bytes");
+    expect(fetchImpl).toHaveBeenCalledWith("https://cdn.example.com/uploads/messages/abc123.enc");
   });
 
   test("GET /api/messages hydrates an e2ee file with its storageKey", async () => {

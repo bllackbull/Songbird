@@ -5,7 +5,8 @@ import { saveMedia } from "./fileDownload.js";
 // Fetches the stored ciphertext of a secret (E2EE) file through the
 // authenticated same-origin download path and decrypts it with the per-file
 // descriptor merged onto the file by decryptSecretChatMessage.
-// Bucket CORS GET is a deployment requirement (design doc).
+// The server proxies e2ee ciphertext (no cross-origin redirect, whose
+// credentialed CORS read R2-class providers cannot satisfy).
 export const fetchSecretFileBlob = async (file) => {
   const descriptor = file?._secretFile;
   if (!descriptor) throw new Error("File has no secret-file descriptor.");
