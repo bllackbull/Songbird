@@ -12,6 +12,18 @@ import {
   loadSecretChatKeys,
   saveSecretChatKeys,
 } from "./secretChatKeys.js";
+import {
+  CACHE_STORES,
+  idbClearStore,
+  idbDelete,
+  idbGetAllKeys,
+  idbPruneStore,
+} from "./cacheDb.js";
+import {
+  deleteIdbCache,
+  readIdbCache,
+  writeIdbCache,
+} from "./chatCache.js";
 
 const ENVELOPE_PREFIX = "sb-sec-v1:";
 const EPOCH_MESSAGE_LIMIT = 100;
@@ -45,6 +57,119 @@ export async function hasSecretChatRecord(chatId) {
 const pendingRecordLoads = new Map();
 const rekeyInFlight = new Map();
 const recordWrites = new Map();
+
+// Plaintext cache, two layers keyed by chat + row id and validated against
+// the exact envelope: an in-memory Map for the session, backed by the
+// secretTexts IndexedDB store so reopening a chat after a reload is a cache
+// hit instead of a full re-decrypt + replay-check pass. Only successful
+// opens are cached (after replay/re-key side effects ran); failures retry
+// the real path. The server ciphertext stays the source of truth — a cache
+// miss or eviction just re-decrypts. Cleared on logout/destroy/delete.
+const DECRYPTED_ROW_CACHE_LIMIT = 1000;
+const SECRET_TEXT_CACHE_LIMIT = 5000;
+const decryptedRowCache = new Map();
+
+export const clearSecretDecryptedMemoryCache = (chatId) => {
+  if (!chatId) {
+    decryptedRowCache.clear();
+    return;
+  }
+  const prefix = `${cacheKey(chatId)}:`;
+  for (const key of decryptedRowCache.keys()) {
+    if (key.startsWith(prefix)) decryptedRowCache.delete(key);
+  }
+};
+
+export const clearSecretDecryptedCache = async (chatId) => {
+  if (!chatId) {
+    decryptedRowCache.clear();
+    await idbClearStore(CACHE_STORES.secretTexts).catch(() => {});
+    return;
+  }
+  const prefix = `${cacheKey(chatId)}:`;
+  clearSecretDecryptedMemoryCache(chatId);
+  const keys = (await idbGetAllKeys(CACHE_STORES.secretTexts)) ?? [];
+  await Promise.all(
+    keys
+      .filter((key) => String(key).startsWith(prefix))
+      .map((key) => idbDelete(CACHE_STORES.secretTexts, key).catch(() => {})),
+  );
+};
+
+export const deleteSecretDecryptedRow = async (chatId, messageId) => {
+  const key = decryptedRowCacheKey(chatId, { id: messageId });
+  if (key) decryptedRowCache.delete(key);
+  if (key) await deleteIdbCache(CACHE_STORES.secretTexts, key).catch(() => {});
+};
+
+const decryptedRowCacheKey = (chatId, message) => {
+  const rowId = message?.id;
+  if (chatId == null || rowId == null || rowId === "") return null;
+  return `${cacheKey(chatId)}:${rowId}`;
+};
+
+const readDecryptedRowCache = (key, envelope) => {
+  const hit = key ? decryptedRowCache.get(key) : null;
+  if (!hit || hit.envelope !== envelope) return undefined;
+  decryptedRowCache.delete(key);
+  decryptedRowCache.set(key, hit);
+  return hit.result;
+};
+
+const writeDecryptedRowCache = (key, envelope, result) => {
+  if (!key) return;
+  decryptedRowCache.delete(key);
+  decryptedRowCache.set(key, { envelope, result });
+  while (decryptedRowCache.size > DECRYPTED_ROW_CACHE_LIMIT) {
+    decryptedRowCache.delete(decryptedRowCache.keys().next().value);
+  }
+};
+
+// Only the derived plaintext is persisted (body + merged file rows), never
+// the whole server row: fresh server fields (read flags, urls) always win
+// on a hit, cached files overlay positionally when ids still line up.
+const applyPersistedRow = (message, entry) => {
+  const result = { ...message, body: entry.body };
+  const cachedFiles = Array.isArray(entry.files) ? entry.files : null;
+  if (cachedFiles && Array.isArray(message.files) && cachedFiles.length === message.files.length) {
+    result.files = message.files.map((file, index) => {
+      const cached = cachedFiles[index];
+      if (!cached || typeof cached !== "object") return file;
+      if (cached.id && file?.id && String(cached.id) !== String(file.id)) return file;
+      return { ...file, ...cached };
+    });
+  }
+  return result;
+};
+
+const readPersistedRow = async (key, envelope, message) => {
+  if (!key) return undefined;
+  try {
+    const entry = await readIdbCache(CACHE_STORES.secretTexts, key);
+    if (!entry || entry.envelope !== envelope || typeof entry.body !== "string") {
+      return undefined;
+    }
+    return applyPersistedRow(message, entry);
+  } catch {
+    return undefined;
+  }
+};
+
+const persistRow = async (key, envelope, result) => {
+  if (!key || !result) return;
+  try {
+    await writeIdbCache(CACHE_STORES.secretTexts, key, {
+      envelope,
+      body: typeof result.body === "string" ? result.body : "",
+      files: Array.isArray(result.files) ? result.files : [],
+    });
+    await idbPruneStore(CACHE_STORES.secretTexts, SECRET_TEXT_CACHE_LIMIT).catch(
+      () => {},
+    );
+  } catch {
+    // Cache is an optimization; the real decrypt path already succeeded.
+  }
+};
 
 const cacheKey = (chatId) => String(chatId || "").toLowerCase();
 
@@ -309,6 +434,14 @@ export async function decryptSecretChatMessage(chat, message) {
     const envelope = typeof message?.body === "string" ? message.body : "";
     if (!envelope.startsWith(ENVELOPE_PREFIX)) return message || null;
     const chatId = chat?.id ?? message?.chat_id ?? null;
+    const rowCacheKey = decryptedRowCacheKey(chatId, message);
+    const cachedResult = readDecryptedRowCache(rowCacheKey, envelope);
+    if (cachedResult !== undefined) return cachedResult;
+    const persistedResult = await readPersistedRow(rowCacheKey, envelope, message);
+    if (persistedResult !== undefined) {
+      writeDecryptedRowCache(rowCacheKey, envelope, persistedResult);
+      return persistedResult;
+    }
     let record = await getRecord(chatId);
     if (!record) return message;
     let opened = await decryptWithRecord(record, envelope);
@@ -347,6 +480,7 @@ export async function decryptSecretChatMessage(chat, message) {
         if (control.type === "rekey") {
           await adoptEpoch(chatId, record, Number(control.epoch));
         }
+        writeDecryptedRowCache(rowCacheKey, envelope, null);
         return null;
       }
     }
@@ -366,8 +500,21 @@ export async function decryptSecretChatMessage(chat, message) {
     if (opened.epoch === Number(record.epoch || 0)) {
       await maybeRekeySecretChat(chatId);
     }
-    if (fileManifest) return mergeSecretFileManifest(message, fileManifest);
-    return { ...message, body: opened.plaintext };
+    const result = fileManifest
+      ? mergeSecretFileManifest(message, fileManifest)
+      : { ...message, body: opened.plaintext };
+    // Stamp the chat id so decrypted-file caches can scope entries per chat
+    // (per-chat eviction on destroy without touching other chats' blobs).
+    if (chatId && Array.isArray(result.files)) {
+      result.files = result.files.map((file) =>
+        file && typeof file === "object"
+          ? { ...file, _secretChatId: String(chatId) }
+          : file,
+      );
+    }
+    writeDecryptedRowCache(rowCacheKey, envelope, result);
+    await persistRow(rowCacheKey, envelope, result);
+    return result;
   } catch {
     return message || null;
   }

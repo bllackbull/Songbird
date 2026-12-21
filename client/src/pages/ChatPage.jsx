@@ -153,6 +153,14 @@ import {
   saveSecretChatKeys,
 } from "../utils/secretChatKeys.js";
 import {
+  clearSecretDecryptedCache,
+  deleteSecretDecryptedRow,
+} from "../utils/secretChatMessages.js";
+import {
+  clearSecretFileBlobCache,
+  clearSecretFileBlobsForChat,
+} from "../utils/secretFileDownload.js";
+import {
   generateSecretChatKeyPair,
   deriveSecretChatKey,
   encryptSecretFile,
@@ -3447,6 +3455,16 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await Promise.all(
         secretChatIds.map((id) => deleteSecretChatKeys(id).catch(() => {})),
       );
+      if (secretChatIds.length) {
+        await Promise.all(
+          secretChatIds.map((id) => clearSecretDecryptedCache(id).catch(() => {})),
+        );
+        await Promise.all(
+          secretChatIds.map((id) =>
+            clearSecretFileBlobsForChat(id).catch(() => {}),
+          ),
+        );
+      }
       await hideChats({ username: user.username, chatIds: idsToHide });
     } catch {
       // ignore
@@ -3833,6 +3851,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       );
       if (!normalizedChatId || !deletedIds.length) return;
       const deletedSet = new Set(deletedIds);
+      deletedIds.forEach((id) => {
+        void deleteSecretDecryptedRow(normalizedChatId, id).catch(() => {});
+      });
 
       const pruneCachePayload = (cached) => {
         if (!cached || !Array.isArray(cached.messages)) {
@@ -4094,6 +4115,8 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       // Destroyed for both sides: drop this device's keys and any cached
       // messages, and close the chat if it is open.
       deleteSecretChatKeys(payloadChatId).catch(() => {});
+      void clearSecretDecryptedCache(payloadChatId).catch(() => {});
+      void clearSecretFileBlobsForChat(payloadChatId).catch(() => {});
       void deleteIdbCache(
         CACHE_STORES.messages,
         buildMessagesCacheKey(user.username, payloadChatId),
@@ -6450,6 +6473,8 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       secretChatIds.map((id) => abandonSecretChat(id).catch(() => {})),
     );
     await clearAllSecretChatKeys().catch(() => {});
+    await clearSecretDecryptedCache().catch(() => {});
+    await clearSecretFileBlobCache().catch(() => {});
     logout().catch(() => null);
     setUser(null);
     setMobileTab("chats");

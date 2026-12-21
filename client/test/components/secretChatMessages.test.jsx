@@ -25,14 +25,25 @@ import {
 import {
   decryptSecretMessage,
   deriveSecretChatKey,
+  encryptSecretFile,
   encryptSecretMessage,
   generateSecretChatKeyPair,
 } from "../../src/crypto/secretChat.js";
 import {
   buildSecretFileManifest,
+  clearSecretDecryptedCache,
+  clearSecretDecryptedMemoryCache,
   decryptSecretChatMessage,
+  deleteSecretDecryptedRow,
   encryptSecretChatMessage,
 } from "../../src/utils/secretChatMessages.js";
+import {
+  clearSecretFileBlobCache,
+  clearSecretFileBlobsForChat,
+  decryptSecretFileObjectUrl,
+  fetchSecretFileBlob,
+  releaseSecretFileObjectUrl,
+} from "../../src/utils/secretFileDownload.js";
 
 const ME = { id: 1, username: "alice", nickname: "Alice" };
 const PEER = { id: 2, username: "bob", nickname: "Bob" };
@@ -154,6 +165,8 @@ describe("secretChatMessages", () => {
     await deleteSecretChatKeys(CHAT_ID);
     await deleteIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice");
     await deleteIdbCache(CACHE_STORES.messages, "songbird-chat-messages-cache:alice:0f0f0f0f-0f0f-4f0f-8f0f-000000000001");
+    await clearSecretDecryptedCache();
+    await clearSecretFileBlobCache();
     vi.unstubAllGlobals();
   });
 
@@ -499,6 +512,7 @@ describe("secretChatMessages", () => {
     expect(result.files).toHaveLength(1);
     expect(result.files[0]).toMatchObject({
       id: "file-1",
+      _secretChatId: CHAT_ID,
       name: "real-photo.jpg",
       mimeType: "image/jpeg",
       kind: "media",
@@ -629,6 +643,121 @@ describe("secretChatMessages", () => {
       durationSeconds: 7,
       _secretFile: { keyB64: "a2V5MQ==" },
     });
+  });
+
+  test("a re-read row is served from the in-memory cache without keys", async () => {
+    await seedRecord(keys);
+    const envelope = await encryptSecretMessage(keys.epochKey, "cached row", 9);
+    const row = secretRow(envelope, "cache-row-1");
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "cached row" });
+    // Keys gone: only the session cache can still produce the plaintext.
+    await deleteSecretChatKeys(CHAT_ID);
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "cached row" });
+  });
+
+  test("decrypted text survives a reload (memory cleared) via IndexedDB, and delete purges it", async () => {
+    await seedRecord(keys);
+    const envelope = await encryptSecretMessage(keys.epochKey, "persisted row", 11);
+    const row = secretRow(envelope, "persist-row-1");
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "persisted row" });
+    // Simulate reload: keys and memory gone, only the IndexedDB cache remains.
+    await deleteSecretChatKeys(CHAT_ID);
+    clearSecretDecryptedMemoryCache();
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ body: "persisted row" });
+    // Deleting the message purges the cached plaintext: envelope is all that's left.
+    await deleteSecretDecryptedRow(CHAT_ID, "persist-row-1");
+    await expect(
+      decryptSecretChatMessage(secretChat(), row),
+    ).resolves.toMatchObject({ id: "persist-row-1", body: envelope });
+  });
+
+  test("a decrypted secret file is persisted and not refetched on reopen", async () => {
+    const { ciphertext, keyB64, fileNonceB64, chunkSize } = await encryptSecretFile(
+      new Blob(["hello file"], { type: "text/plain" }),
+    );
+    const file = {
+      id: "persist-file-1",
+      _secretChatId: CHAT_ID,
+      url: "/api/uploads/file/persist-file-1",
+      mimeType: "text/plain",
+      _secretFile: { keyB64, fileNonceB64, chunkSize },
+    };
+    let fetches = 0;
+    vi.stubGlobal("fetch", async () => {
+      fetches += 1;
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => ciphertext.arrayBuffer(),
+      };
+    });
+    const blob = await fetchSecretFileBlob(file);
+    expect(await blob.text()).toBe("hello file");
+    expect(fetches).toBe(1);
+    // Release drops the object URL; the persisted blob must serve the reopen.
+    const url = await decryptSecretFileObjectUrl(file);
+    expect(url).toBeTruthy();
+    releaseSecretFileObjectUrl(file);
+    const reopened = await fetchSecretFileBlob(file);
+    expect(await reopened.text()).toBe("hello file");
+    expect(fetches).toBe(1);
+  });
+
+  test("destroying one secret chat evicts only its persisted file blobs", async () => {
+    const makeFile = async (chatId, id, text) => {
+      const enc = await encryptSecretFile(
+        new Blob([text], { type: "text/plain" }),
+      );
+      return {
+        file: {
+          id,
+          _secretChatId: chatId,
+          url: `/api/uploads/file/${id}`,
+          mimeType: "text/plain",
+          _secretFile: {
+            keyB64: enc.keyB64,
+            fileNonceB64: enc.fileNonceB64,
+            chunkSize: enc.chunkSize,
+          },
+        },
+        ciphertext: enc.ciphertext,
+      };
+    };
+    const a = await makeFile("chat-a", "file-a1", "a file");
+    const b = await makeFile("chat-b", "file-b1", "b file");
+    const byUrl = new Map([
+      [a.file.url, a.ciphertext],
+      [b.file.url, b.ciphertext],
+    ]);
+    let fetches = 0;
+    vi.stubGlobal("fetch", async (url) => {
+      fetches += 1;
+      const ciphertext = byUrl.get(String(url));
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => ciphertext.arrayBuffer(),
+      };
+    });
+    await fetchSecretFileBlob(a.file);
+    await fetchSecretFileBlob(b.file);
+    expect(fetches).toBe(2);
+
+    await clearSecretFileBlobsForChat("chat-a");
+
+    // Chat B's blob survives (no refetch); chat A's is gone (refetch).
+    await fetchSecretFileBlob(b.file);
+    expect(fetches).toBe(2);
+    await fetchSecretFileBlob(a.file);
+    expect(fetches).toBe(3);
   });
 
   test("cache sanitization strips _secretFile descriptors", () => {

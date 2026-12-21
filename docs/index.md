@@ -47,7 +47,7 @@ features:
     link: /Voice-Video-Calls
   - icon: 🔐
     title: Secret Chats
-    details: Optional 1-on-1 end-to-end encrypted chats using browser Web Crypto with forward secrecy and key verification.
+    details: Optional 1-on-1 end-to-end encrypted chats using browser Web Crypto with epoch re-keying and key verification.
     link: /Secret-Chats
   - icon: 🩺
     title: Troubleshooting

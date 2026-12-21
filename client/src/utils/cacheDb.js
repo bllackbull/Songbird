@@ -1,5 +1,5 @@
 const DB_NAME = "songbird-cache";
-const DB_VERSION = 3;
+const DB_VERSION = 5;
 
 const STORES = {
   chatList: "chatList",
@@ -10,6 +10,8 @@ const STORES = {
   mediaPosters: "mediaPosters",
   voiceWaveforms: "voiceWaveforms",
   secretChatKeys: "secretChatKeys",
+  secretFiles: "secretFiles",
+  secretTexts: "secretTexts",
 };
 
 let dbPromise;
@@ -115,6 +117,22 @@ export const idbGetAllKeys = async (storeName) =>
       req.onerror = () => resolve([]);
     });
   });
+
+// Drop oldest entries (by wrapper updatedAt) until the store fits maxEntries.
+export const idbPruneStore = async (storeName, maxEntries) => {
+  const [keys, entries] = await Promise.all([
+    idbGetAllKeys(storeName),
+    idbGetAllEntries(storeName),
+  ]);
+  if (!Array.isArray(keys) || keys.length <= maxEntries) return;
+  const excess = keys
+    .map((key, index) => ({ key, updatedAt: Number(entries?.[index]?.updatedAt || 0) }))
+    .sort((a, b) => a.updatedAt - b.updatedAt)
+    .slice(0, keys.length - maxEntries);
+  for (const { key } of excess) {
+    await idbDelete(storeName, key).catch(() => {});
+  }
+};
 
 /**
  * Get detailed statistics about IndexedDB storage usage

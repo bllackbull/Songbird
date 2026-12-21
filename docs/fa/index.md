@@ -47,7 +47,7 @@ features:
     link: /fa/Voice-Video-Calls
   - icon: 🔐
     title: چت‌های محرمانه
-    details: چت‌های دو‌نفره رمزنگاری‌شده سرتاسری (E2EE) با Web Crypto مرورگر، محرمانگی پیشرو و تایید کلید.
+    details: چت‌های دو‌نفره رمزنگاری‌شده سرتاسری (E2EE) با Web Crypto مرورگر، چرخش کلید دوره‌ای و تایید کلید.
     link: /fa/Secret-Chats
   - icon: 🩺
     title: عیب‌یابی
