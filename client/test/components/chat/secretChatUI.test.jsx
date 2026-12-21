@@ -451,6 +451,7 @@ describe("secret chat UI states and restrictions", () => {
     await openSecretChat();
 
     await page.getByRole("button", { name: /Bob/ }).click();
+    await page.getByRole("button", { name: "Show encryption key" }).click();
     await expect.element(page.getByText(KEY_PICTURE)).toBeInTheDocument();
   });
 
@@ -634,7 +635,12 @@ describe("secret chat UI states and restrictions", () => {
       />,
     );
 
+    // Encryption key starts masked; the eye toggle reveals it, then hides it again.
+    expect(page.getByText(KEY_PICTURE).elements().length).toBe(0);
+    await page.getByRole("button", { name: "Show encryption key" }).click();
     await expect.element(page.getByText(KEY_PICTURE)).toBeInTheDocument();
+    await page.getByRole("button", { name: "Hide encryption key" }).click();
+    expect(page.getByText(KEY_PICTURE).elements().length).toBe(0);
     expect(page.getByRole("button", { name: /voice/i }).elements().length).toBe(0);
     expect(page.getByRole("button", { name: /video/i }).elements().length).toBe(0);
   });

@@ -7,6 +7,8 @@ import {
   Check,
   Close,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   LoaderCircle,
   Lock,
@@ -83,6 +85,7 @@ export default function ChatProfileModal({
   const [testConnectionLoading, setTestConnectionLoading] = useState(false);
   const [testConnectionResult, setTestConnectionResult] = useState(null); // 'success', 'error', or null
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [showEncryptionKey, setShowEncryptionKey] = useState(false);
   const membersListRef = useRef(null);
   const membersSentinelRef = useRef(null);
   const dialogRef = useRef(null);
@@ -109,6 +112,11 @@ export default function ChatProfileModal({
     setRemoteChannelStatus(initialRemoteChannelStatus ?? null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat?.id]);
+
+  // Keep the encryption key masked for a new chat/key even if the modal stayed open.
+  useEffect(() => {
+    setShowEncryptionKey(false);
+  }, [chat?.id, keyPicture]);
 
   // Fetch remote channel status for channels. Queue changes arrive over SSE.
   // The interval below is only a safety net for missed events and reconnects.
@@ -270,6 +278,7 @@ export default function ChatProfileModal({
     setTestConnectionLoading(false);
     setTestConnectionResult(null);
     setInviteCopied(false);
+    setShowEncryptionKey(false);
     onClose?.();
   };
   const handleCopyInviteLink = async () => {
@@ -675,13 +684,29 @@ export default function ChatProfileModal({
               <KeyRound size={14} />
               Encryption Key
             </p>
-            <p
-              data-testid="secret-chat-key-picture"
-              className="mt-1 break-all font-mono text-xs tracking-wider text-emerald-700 dark:text-emerald-200"
-              dir="ltr"
+            <button
+              type="button"
+              onClick={() => setShowEncryptionKey((prev) => !prev)}
+              aria-label={showEncryptionKey ? "Hide encryption key" : "Show encryption key"}
+              aria-pressed={showEncryptionKey}
+              className="mt-2 flex w-full items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-left text-xs text-emerald-800 transition hover:border-emerald-300 hover:bg-emerald-50 focus:outline-hidden focus:ring-2 focus:ring-emerald-300/60 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200 dark:hover:bg-emerald-500/15"
             >
-              {keyPicture}
-            </p>
+              <span
+                data-testid="secret-chat-key-picture"
+                aria-hidden={showEncryptionKey ? undefined : true}
+                className="min-w-0 flex-1 break-all font-mono tracking-wider"
+                dir="ltr"
+              >
+                {showEncryptionKey ? keyPicture : "•".repeat(32)}
+              </span>
+              <span className="ml-1 shrink-0 text-emerald-600 dark:text-emerald-400">
+                {showEncryptionKey ? (
+                  <EyeOff size={14} className="icon-anim-peek" />
+                ) : (
+                  <Eye size={14} className="icon-anim-peek" />
+                )}
+              </span>
+            </button>
           </div>
         ) : null}
 
