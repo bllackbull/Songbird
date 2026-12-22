@@ -42,6 +42,7 @@ export function registerSecretChatRoutes(app, deps) {
     findChatById,
     findUserById,
     findUserByUsername,
+    getSetting,
     getSecretChatHandshake,
     isMember,
     listChatMembers,
@@ -59,9 +60,17 @@ export function registerSecretChatRoutes(app, deps) {
     listChatsForUser,
   });
 
+  // Disabled via SECRET_CHAT=false: block new secret chats only. Existing
+  // chats (messages, abandon, destroy) keep working; nothing is deleted.
+  const secretChatsDisabled = () =>
+    typeof getSetting === "function" && getSetting("SECRET_CHAT") === false;
+
   app.post("/api/chats/secret", async (req, res) => {
     const session = await requireSession(req, res);
     if (!session) return;
+    if (secretChatsDisabled()) {
+      return res.status(403).json({ error: "Secret chats are disabled." });
+    }
 
     const { to, initiatorPublicKey } = req.body || {};
     if (typeof to !== "string" || !to.trim()) {
@@ -109,6 +118,9 @@ export function registerSecretChatRoutes(app, deps) {
     async (req, res) => {
       const session = await requireSession(req, res);
       if (!session) return;
+      if (secretChatsDisabled()) {
+        return res.status(403).json({ error: "Secret chats are disabled." });
+      }
 
       if (!requireSessionUsernameMatch(res, session, req.body?.username)) return;
 

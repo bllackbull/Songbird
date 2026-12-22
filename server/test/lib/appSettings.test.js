@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { validateSetting } from "../../lib/appSettings.js";
+import { validateSetting, SETTING_DEFS } from "../../lib/appSettings.js";
 
 let originalEnv;
 beforeEach(() => {
@@ -40,6 +40,15 @@ describe("validateSetting — bool settings", () => {
     const result = validateSetting("SIGN_UP", "maybe");
     expect(result.valid).toBe(false);
     expect(result.error).toMatch(/boolean/i);
+  });
+
+  test("SECRET_CHAT defaults to true in the secret_chats group", () => {
+    const def = SETTING_DEFS.find((d) => d.key === "SECRET_CHAT");
+    expect(def).toBeTruthy();
+    expect(def.defaultVal).toBe(true);
+    expect(def.group).toBe("secret_chats");
+    expect(validateSetting("SECRET_CHAT", "false").valid).toBe(true);
+    expect(validateSetting("SECRET_CHAT", "maybe").valid).toBe(false);
   });
 });
 

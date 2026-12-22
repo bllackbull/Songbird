@@ -16,7 +16,7 @@ function makeSpkiKey() {
 const INITIATOR_KEY = makeSpkiKey();
 const RESPONDER_KEY = makeSpkiKey();
 
-function makeContext() {
+function makeContext(settings) {
   const chats = new Map();
   const state = { value: null };
   const memberIds = new Set([ALICE_ID, BOB_ID]);
@@ -140,7 +140,7 @@ function makeContext() {
     },
   };
 
-  const { app, sessionStore } = makeApp({ userStore, deps });
+  const { app, sessionStore } = makeApp({ userStore, deps, settings });
   sessionStore.createSession(ALICE_ID, "sid-alice");
   sessionStore.createSession(BOB_ID, "sid-bob");
   const auth = { Cookie: "sid=sid-alice" };
@@ -575,5 +575,48 @@ describe("secret chat handshake and message API", () => {
 
     expect(res.status).toBe(200);
     expect(ctx.findChatByIdCalls).toEqual([CHAT_ID]);
+  });
+});
+
+describe("SECRET_CHAT=false", () => {
+  test("rejects creating a secret chat", async () => {
+    const ctx = makeContext({ SECRET_CHAT: false });
+    const res = await createSecretChat(ctx);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/disabled/i);
+    expect(ctx.createSecretChatCalls).toHaveLength(0);
+  });
+
+  test("rejects accepting a pending secret chat created while enabled", async () => {
+    const ctx = makeContext({ SECRET_CHAT: false });
+    ctx.chats.set(CHAT_ID, {
+      id: CHAT_ID,
+      type: "secret_dm",
+      created_by_user_id: ALICE_ID,
+    });
+    ctx.state.value = "pending";
+    const res = await acceptSecretChat(ctx);
+    expect(res.status).toBe(403);
+    expect(ctx.acceptSecretChatCalls).toHaveLength(0);
+  });
+
+  test("existing secret chats keep working: send and destroy still succeed", async () => {
+    const ctx = makeContext({ SECRET_CHAT: false });
+    ctx.chats.set(CHAT_ID, {
+      id: CHAT_ID,
+      type: "secret_dm",
+      created_by_user_id: ALICE_ID,
+    });
+    ctx.state.value = "active";
+
+    const sendRes = await sendMessage(ctx);
+    expect(sendRes.status).toBe(200);
+
+    const destroyRes = await request(ctx.app)
+      .post(`/api/chats/secret/${CHAT_ID}/destroy`)
+      .set(ctx.auth)
+      .send({});
+    expect(destroyRes.status).toBe(200);
+    expect(ctx.deletedChatIds).toEqual([CHAT_ID]);
   });
 });

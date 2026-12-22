@@ -25,6 +25,7 @@ import { SongbirdIcon, TelegramIcon } from "../../icons/BrandIcons.jsx";
 import { copyTextToClipboard } from "../../utils/clipboard.js";
 import { getAvatarInitials } from "../../utils/avatarInitials.js";
 import { hasPersian } from "../../utils/fontUtils.js";
+import { CHAT_PAGE_CONFIG } from "../../settings/chatPageConfig.js";
 import {
   getRemoteChannelSettings,
   pauseRemoteChannel,
@@ -335,6 +336,7 @@ export default function ChatProfileModal({
     !isDeletedTarget &&
     !isSecretChat &&
     typeof onStartSecretChat === "function";
+  const secretChatDisabled = CHAT_PAGE_CONFIG.secretChatEnabled === false;
   const callSupported = isCallSupported();
   // Secret chats are text-only: no voice/video call buttons.
   const showCallButtons = !isSecretChat;
@@ -653,12 +655,17 @@ export default function ChatProfileModal({
             {showSecretChatAction ? (
               <button
                 type="button"
-                onClick={() => onStartSecretChat(targetUser.username)}
-                className="group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/10 cursor-pointer"
+                disabled={secretChatDisabled}
+                onClick={() => !secretChatDisabled && onStartSecretChat(targetUser.username)}
+                className={`group rounded-2xl border border-emerald-200 bg-white flex [width:var(--btn)] [height:var(--btn)] [font-size:var(--btn-font)] shrink-0 flex-col items-center justify-center px-[0.33em] py-[0.67em] text-emerald-700 transition dark:border-emerald-500/30 dark:bg-slate-900 dark:text-emerald-200 ${
+                  secretChatDisabled
+                    ? "opacity-40 cursor-not-allowed"
+                    : "hover:border-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 cursor-pointer"
+                }`}
                 aria-label="Secret chat"
               >
                 <div className="inline-flex aspect-square h-[3.67em] w-[3.67em] items-center justify-center rounded-full">
-                  <Lock size={actionIconSize} className="icon-anim-bob" />
+                  <Lock size={actionIconSize} className={secretChatDisabled ? "" : "icon-anim-bob"} />
                 </div>
                 <p className="mt-[0.33em] whitespace-nowrap text-[1em] leading-tight font-semibold">Secret chat</p>
               </button>

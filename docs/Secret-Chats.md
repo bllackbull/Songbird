@@ -58,4 +58,6 @@ The server never learns file contents, real filenames, MIME types, or dimensions
 
 ## Configuration
 
-Secret chats require **no environment variables or server configuration** and work automatically in modern browsers with Web Crypto and IndexedDB support.
+Secret chats work automatically in modern browsers with Web Crypto and IndexedDB support — no server configuration is required to use them.
+
+To disable the feature, set `SECRET_CHAT=false` in the environment, or turn off **Secret chats** in the admin panel under **Secret Chats**. Disabling blocks *new* secret chats.

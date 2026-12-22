@@ -56,11 +56,12 @@ const GROUP_META = {
   retention: { label: "Message Retention", order: 3 },
   limits: { label: "Limits", order: 4 },
   calls: { label: "Calls", order: 5 },
-  client: { label: "Client Behavior", order: 6 },
-  remote_channel: { label: "Remote Channel", order: 7 },
-  storage: { label: "Object Storage & Worker", order: 8 },
-  realtime: { label: "Realtime", order: 9 },
-  proxy: { label: "Proxies", order: 10 },
+  secret_chats: { label: "Secret Chats", order: 6 },
+  client: { label: "Client Behavior", order: 7 },
+  remote_channel: { label: "Remote Channel", order: 8 },
+  storage: { label: "Object Storage & Worker", order: 9 },
+  realtime: { label: "Realtime", order: 10 },
+  proxy: { label: "Proxies", order: 11 },
 };
 
 // Icon for each setting key
@@ -114,6 +115,7 @@ const SETTING_ICONS = {
   CALL_SCREEN_SHARE: ScreenShare,
   CALL_TURN: PhoneCall,
   CALL_MAX_DURATION: Clock12,
+  SECRET_CHAT: Lock,
 };
 
 // Per-icon hover animation
@@ -162,6 +164,7 @@ const SETTING_ICON_ANIM = {
   STORAGE_PROCESSING_TIMEOUT_MS: "icon-anim-swing",
   WS_HEARTBEAT_INTERVAL_MS: "icon-anim-swing",
   WS_HEARTBEAT_TIMEOUT_MS: "icon-anim-swing",
+  SECRET_CHAT: "icon-anim-sway",
 };
 
 // Keys that act as the master enable/disable toggle for their whole group.

@@ -89,6 +89,18 @@ describe("GET /api/app/info", () => {
     expect(res.body.fileUploadEnabled).toBe(true);
   });
 
+  test('SECRET_CHAT=false → secretChatEnabled is false', async () => {
+    const { app } = makeApp({ settings: { SECRET_CHAT: false } });
+    const res = await request(app).get("/api/app/info");
+    expect(res.body.secretChatEnabled).toBe(false);
+  });
+
+  test('SECRET_CHAT=true → secretChatEnabled is true', async () => {
+    const { app } = makeApp({ settings: { SECRET_CHAT: true } });
+    const res = await request(app).get("/api/app/info");
+    expect(res.body.secretChatEnabled).toBe(true);
+  });
+
   test('FILE_UPLOAD_MAX_FILES=3 → fileUploadMaxFiles is 3', async () => {
     const { app } = makeApp({ settings: { FILE_UPLOAD_MAX_FILES: 3 } });
     const res = await request(app).get("/api/app/info");

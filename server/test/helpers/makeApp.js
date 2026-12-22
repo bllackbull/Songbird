@@ -108,6 +108,7 @@ export function makeApp(overrides = {}) {
         CALL: true,
         CALL_VIDEO: true,
         CALL_SCREEN_SHARE: true,
+        SECRET_CHAT: true,
       };
       return overrides.settings?.[key] ?? defaults[key] ?? null;
     },

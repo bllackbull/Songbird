@@ -741,6 +741,7 @@ export default function App() {
           callsEnabled: data?.callsEnabled,
           videoCallsEnabled: data?.videoCallsEnabled,
           screenShareEnabled: data?.screenShareEnabled,
+          secretChatEnabled: data?.secretChatEnabled,
         })
       })
       .catch(() => {

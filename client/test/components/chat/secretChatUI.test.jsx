@@ -10,6 +10,7 @@ import { page } from "vitest/browser";
 import ChatPage from "../../../src/pages/ChatPage.jsx";
 import ChatProfileModal from "../../../src/components/modals/ChatProfileModal.jsx";
 import { OPEN_CHAT_ID_KEY } from "../../../src/utils/chatPageConstants.js";
+import { CHAT_PAGE_CONFIG } from "../../../src/settings/chatPageConfig.js";
 import { CACHE_STORES } from "../../../src/utils/cacheDb.js";
 import {
   CHAT_CACHE_VERSION,
@@ -240,6 +241,7 @@ describe("secret chat UI states and restrictions", () => {
   });
 
   afterEach(async () => {
+    CHAT_PAGE_CONFIG.secretChatEnabled = true;
     window.sessionStorage.removeItem(OPEN_CHAT_ID_KEY);
     await deleteSecretChatKeys(CHAT_ID);
     await deleteIdbCache(CACHE_STORES.chatList, "songbird-chat-list-cache:alice");
@@ -269,6 +271,27 @@ describe("secret chat UI states and restrictions", () => {
     await expect.element(action).toBeInTheDocument();
     await action.click();
     expect(onStartSecretChat).toHaveBeenCalledWith(PEER.username);
+  });
+
+  test("Secret chat action is disabled (not hidden) when SECRET_CHAT is off", async () => {
+    CHAT_PAGE_CONFIG.secretChatEnabled = false;
+    const onStartSecretChat = vi.fn();
+    render(
+      <ChatProfileModal
+        open
+        chat={{ id: "dm-1", type: "dm" }}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        onStartSecretChat={onStartSecretChat}
+      />,
+    );
+
+    const action = page.getByRole("button", { name: /secret chat/i });
+    await expect.element(action).toBeInTheDocument();
+    await expect.element(action).toBeDisabled();
+    expect(action.element().disabled).toBe(true);
+    expect(onStartSecretChat).not.toHaveBeenCalled();
   });
 
   test("pending initiator sees the waiting footer and no composer", async () => {
