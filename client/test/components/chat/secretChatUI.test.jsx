@@ -350,7 +350,7 @@ describe("secret chat UI states and restrictions", () => {
     expect(page.getByText("Say something to start").elements().length).toBe(0);
   });
 
-  test("message edit, delete-for-me and forward controls are absent (reply allowed)", async () => {
+  test("message edit and forward controls are absent", async () => {
     const envelope = await encryptSecretMessage(keys.epochKey, "restricted secret text", 0);
     stubApi({
       serverMessages: [
@@ -373,7 +373,9 @@ describe("secret chat UI states and restrictions", () => {
     await expect.element(page.getByRole("menuitem", { name: "Copy text" })).toBeInTheDocument();
     // Replies are allowed in secret chats (quoted body stays encrypted).
     await expect.element(page.getByRole("menuitem", { name: "Reply" })).toBeInTheDocument();
-    for (const label of ["Edit", "Delete", "Forward"]) {
+    // Delete stays available in secret chats, but only as delete-for-everyone.
+    await expect.element(page.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
+    for (const label of ["Edit", "Forward"]) {
       expect(page.getByRole("menuitem", { name: label }).elements().length).toBe(0);
     }
   });
