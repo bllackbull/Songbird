@@ -539,7 +539,11 @@ describe("MessageFiles — secret files (E2EE)", () => {
       expect(svgs.length).toBe(2);
       expect(svgs[0].getAttribute("class")).toContain("group-hover:opacity-0");
       expect(svgs[1].getAttribute("class")).toContain("group-hover:opacity-100");
+      await expect.element(page.getByText("Decrypting...")).not.toBeInTheDocument();
       await chip.click();
+      await vi.waitFor(() => {
+        expect(savedBlob).not.toBeNull();
+      });
       expect(savedBlob.type).toBe("application/pdf");
       expect(new Uint8Array(await savedBlob.arrayBuffer())).toEqual(plaintext);
     } finally {
@@ -592,7 +596,13 @@ describe("MessageFiles — secret files (E2EE)", () => {
         />,
       );
       const btn = page.getByRole("button", { name: /download/i });
+      // The loading chip has the same label but no onClick until decrypt
+      // finishes; clicking it early (slow in Firefox) saves nothing.
+      await expect.element(page.getByText("Decrypting...")).not.toBeInTheDocument();
       await btn.click();
+      await vi.waitFor(() => {
+        expect(savedBlob).not.toBeNull();
+      });
       expect(savedBlob.type).toBe("video/x-matroska");
       expect(new Uint8Array(await savedBlob.arrayBuffer())).toEqual(plaintext);
     } finally {

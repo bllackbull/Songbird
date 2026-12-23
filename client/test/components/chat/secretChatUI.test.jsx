@@ -407,11 +407,16 @@ describe("secret chat UI states and restrictions", () => {
     await vi.waitFor(async () => {
       expect(await loadSecretChatKeys(CHAT_ID)).toBeNull();
     });
+    // Keys are wiped before handleLogout fires /api/logout, so wait for the
+    // calls instead of reading them right after the wipe.
+    await vi.waitFor(() => {
+      const urls = api.fetchMock.mock.calls.map(([url]) => String(url));
+      expect(urls.some((url) => url.includes("/api/logout"))).toBe(true);
+      // The peer must learn this device abandoned the chat (discarded state),
+      // but the chat itself is not destroyed for them.
+      expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/abandon`))).toBe(true);
+    });
     const urls = api.fetchMock.mock.calls.map(([url]) => String(url));
-    expect(urls.some((url) => url.includes("/api/logout"))).toBe(true);
-    // The peer must learn this device abandoned the chat (discarded state),
-    // but the chat itself is not destroyed for them.
-    expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/abandon`))).toBe(true);
     expect(urls.some((url) => url.includes(`/api/chats/secret/${CHAT_ID}/destroy`))).toBe(false);
     await page.viewport(375, 700);
   });
