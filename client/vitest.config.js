@@ -91,9 +91,6 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless,
-            // Cold-cache CI (4 vCPU) can starve a Firefox iframe past the
-            // 60s default connect window; the file itself loads fine.
-            connectTimeout: 120_000,
             provider: playwright(),
             instances: browserInstances,
             locators: {
