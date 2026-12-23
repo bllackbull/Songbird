@@ -102,6 +102,16 @@ jobs:
       - name: Install Playwright browsers
         run: npx --prefix client playwright install --with-deps chromium firefox
 
+      # Warm Vite dep cache: cold dep discovery/optimization mid-run reloads
+      # pages and wedges a Firefox iframe ("Cannot connect ... 60 seconds").
+      - name: Cache Vite browser deps
+        uses: actions/cache@v4
+        with:
+          path: client/node_modules/.vite
+          key: vitest-vite-${{ hashFiles('client/package-lock.json', 'client/vitest.config.js') }}
+          restore-keys: |
+            vitest-vite-
+
       # Sharded: a single full-suite run wedges a late Firefox iframe
       # ("Cannot connect to the server in 60 seconds") as the browser
       # process accumulates ~54 files. Fresh processes per shard avoid it.
@@ -112,13 +122,13 @@ jobs:
         timeout-minutes: 10
         env:
           VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
-        run: npm run test:browser --prefix client -- --shard=1/2
+        run: npm run test:browser --prefix client -- --shard=1/2 --maxWorkers=1
 
       - name: Run client browser tests (shard 2/2)
         timeout-minutes: 10
         env:
           VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
-        run: npm run test:browser --prefix client -- --shard=2/2
+        run: npm run test:browser --prefix client -- --shard=2/2 --maxWorkers=1
 
       - name: Run secretChatUI browser tests
         timeout-minutes: 10
