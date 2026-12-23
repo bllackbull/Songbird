@@ -85,13 +85,17 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["test/components/**/*.{test,spec}.{js,jsx}"],
-          exclude: ["test/bench/**"],
+          // CI runs secretChatUI in its own step (see build.yml): in
+          // vitest 5.1.2 on Firefox, the file loaded right after it fails
+          // to connect. Shard steps set this env var to exclude it there.
+          exclude: [
+            "test/bench/**",
+            ...(process.env.VITEST_EXCLUDE_SECRET_CHAT_UI === "1"
+              ? ["test/components/chat/secretChatUI.test.jsx"]
+              : []),
+          ],
           // Fail individual tests quickly rather than hanging the whole CI job
           testTimeout: 20000,
-          // Cap concurrent iframes: on cold-cache CI runners the transform
-          // storm from many parallel files starves one iframe's WebSocket
-          // connect ("Cannot connect to the server in 60 seconds").
-          maxWorkers: 2,
           browser: {
             enabled: true,
             headless,

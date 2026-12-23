@@ -105,13 +105,24 @@ jobs:
       # Sharded: a single full-suite run wedges a late Firefox iframe
       # ("Cannot connect to the server in 60 seconds") as the browser
       # process accumulates ~54 files. Fresh processes per shard avoid it.
+      # secretChatUI runs alone at the end: in vitest 5.1.2 on Firefox,
+      # whichever file loads right after it fails to connect (60s), while
+      # it passes when run by itself in both browsers.
       - name: Run client browser tests (shard 1/2)
         timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
         run: npm run test:browser --prefix client -- --shard=1/2
 
       - name: Run client browser tests (shard 2/2)
         timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
         run: npm run test:browser --prefix client -- --shard=2/2
+
+      - name: Run secretChatUI browser tests
+        timeout-minutes: 10
+        run: npm run test:browser --prefix client -- test/components/chat/secretChatUI.test.jsx
 
   # ── Build ─────────────────────────────────────────────────────────────────────
   build:
