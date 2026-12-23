@@ -88,6 +88,10 @@ export default defineConfig({
           exclude: ["test/bench/**"],
           // Fail individual tests quickly rather than hanging the whole CI job
           testTimeout: 20000,
+          // Cap concurrent iframes: on cold-cache CI runners the transform
+          // storm from many parallel files starves one iframe's WebSocket
+          // connect ("Cannot connect to the server in 60 seconds").
+          maxWorkers: 2,
           browser: {
             enabled: true,
             headless,
