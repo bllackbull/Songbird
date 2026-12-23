@@ -102,9 +102,16 @@ jobs:
       - name: Install Playwright browsers
         run: npx --prefix client playwright install --with-deps chromium firefox
 
-      - name: Run client browser tests
+      # Sharded: a single full-suite run wedges a late Firefox iframe
+      # ("Cannot connect to the server in 60 seconds") as the browser
+      # process accumulates ~54 files. Fresh processes per shard avoid it.
+      - name: Run client browser tests (shard 1/2)
         timeout-minutes: 10
-        run: npm run test:browser --prefix client
+        run: npm run test:browser --prefix client -- --shard=1/2
+
+      - name: Run client browser tests (shard 2/2)
+        timeout-minutes: 10
+        run: npm run test:browser --prefix client -- --shard=2/2
 
   # ── Build ─────────────────────────────────────────────────────────────────────
   build:
