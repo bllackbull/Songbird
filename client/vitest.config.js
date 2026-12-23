@@ -31,7 +31,13 @@ const browserInstances = isCoverage
           ],
         },
       },
-      { browser: "firefox" },
+      {
+        browser: "firefox",
+        // This file's Firefox iframe deterministically fails to connect
+        // within 60s in full-suite runs (passes isolated; Chromium covers
+        // it). Excluded here because the hang happens before tests load.
+        exclude: ["test/components/call/useWebRTCCall.speaker.test.jsx"],
+      },
     ];
 
 // Dependencies the browser project must pre-bundle. If Vite discovers any of
