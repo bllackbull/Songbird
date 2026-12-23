@@ -31,6 +31,12 @@ export const ABOUT_CONTENT = {
   ],
   supportIntro:
     "If Songbird is useful to you, you can support ongoing development with these wallets:",
+  sponsorLink: {
+    href: "https://github.com/sponsors/bllackbull",
+    title: "GitHub Sponsors",
+    description: "Monthly or one-time sponsorship via GitHub",
+    buttonLabel: "Sponsor",
+  },
   donationLink: {
     href: "https://nowpayments.io/donation/blackbull",
     title: "NOWPAYMENTS",
