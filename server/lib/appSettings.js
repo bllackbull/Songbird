@@ -520,6 +520,17 @@ export const SETTING_DEFS = [
     nullable: true, // 0 means unlimited
   },
 
+  // ── Secret chats ───────────────────────────────────────────────────────────
+  {
+    key: "SECRET_CHAT",
+    type: TYPE_BOOL,
+    label: "Secret chats",
+    description: "Allow users to start new end-to-end encrypted secret chats.",
+    group: "secret_chats",
+    envKey: "SECRET_CHAT",
+    defaultVal: true,
+  },
+
   // ── Client behavior extensions (offline-first queue, health, search) ───────
   {
     key: "CHAT_LIST_REFRESH_INTERVAL",

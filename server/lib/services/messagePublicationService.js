@@ -8,11 +8,13 @@
 
 export function createMessagePublicationService(dbApi) {
   const {
+    createMessage,
     createOrReuseMessage,
     createMessageFiles,
     editMessage,
     findChatById,
     findMessageById,
+    findMessageIdByClientRequestId,
     listChatMembers,
     listMutedUserIdsForChat,
     markMessageRead,
@@ -73,23 +75,84 @@ export function createMessagePublicationService(dbApi) {
     clientRequestId = null,
     username = "",
     isUserConnectedFn = null,
+    skipStorageEncryption = false,
   }) {
     const rawChat = findChatById(chatId);
+
+    // Secret-chat path: skip storage encryption but keep clientRequestId dedup
+    // so a retried send does not create a second row.
+    const publishSecretTextMessage = () => {
+      // Match the route / createOrReuseMessage normalization so retries dedupe
+      // on the same stored key even if a caller passes surrounding whitespace.
+      const secretClientRequestId = String(clientRequestId || "").trim() || null;
+      const dedupeCheck = () => {
+        if (
+          !secretClientRequestId ||
+          typeof findMessageIdByClientRequestId !== "function"
+        ) {
+          return null;
+        }
+        const rawId = findMessageIdByClientRequestId(
+          chatId,
+          userId,
+          secretClientRequestId,
+        );
+        return rawId && typeof rawId.then === "function"
+          ? rawId
+          : Promise.resolve(rawId);
+      };
+
+      const create = () =>
+        Promise.resolve(
+          createMessage(
+            chatId,
+            userId,
+            body,
+            replyToMessageId,
+            expiresAt,
+            secretClientRequestId,
+            { skipStorageEncryption: true },
+          ),
+        )
+          .then((id) => ({ id, deduped: false }))
+          .catch(async (error) => {
+            // Insert race: a concurrent send with the same clientRequestId won
+            // the unique index; fall back to the existing row like
+            // createOrReuseMessage does.
+            if (!secretClientRequestId) throw error;
+            const rawFallback = findMessageIdByClientRequestId(
+              chatId,
+              userId,
+              secretClientRequestId,
+            );
+            const fallbackId = await Promise.resolve(rawFallback);
+            if (fallbackId) return { id: fallbackId, deduped: true };
+            throw error;
+          });
+
+      return Promise.resolve(dedupeCheck()).then((existingId) => {
+        if (existingId) return { id: existingId, deduped: true };
+        return create();
+      });
+    };
 
     const processPub = (chat) => {
       if (!chat) throw new Error("Chat not found");
 
-      const rawCreated = createOrReuseMessage(
-        chatId,
-        userId,
-        body,
-        replyToMessageId,
-        expiresAt,
-        clientRequestId,
-      );
+      const rawCreated = skipStorageEncryption
+        ? publishSecretTextMessage()
+        : createOrReuseMessage(
+            chatId,
+            userId,
+            body,
+            replyToMessageId,
+            expiresAt,
+            clientRequestId,
+          );
 
       const processCreated = (created) => {
-        const messageId = created?.id || null;
+        const resolved = typeof created === "string" ? { id: created } : created;
+        const messageId = resolved?.id || null;
         if (!messageId) throw new Error("Unable to create message.");
 
         const deduped = Boolean(created?.deduped);

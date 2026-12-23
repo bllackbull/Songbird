@@ -4,6 +4,10 @@ import {
   isMessageFromOtherUser,
 } from "../../utils/messageOwnership.js";
 import { parseServerDate as defaultParseServerDate } from "../../utils/chatFormat.js";
+import {
+  decryptSecretChatMessage,
+  isSecretChatEnvelopeBody,
+} from "../../utils/secretChatMessages.js";
 
 const SILENT_FETCH_TRACK_MAX_CHATS = 40;
 const SILENT_FETCH_MIN_INTERVAL_MS = 320;
@@ -270,9 +274,24 @@ export function useMessagesLoader({
         chats.find((chat) => String(chat.id) === String(requestChatId))?.type ||
         activeChatTypeRef.current ||
         null;
+      // Secret rows are recognized by their envelope prefix, not by chat
+      // type: this load can run before the chat list arrives. Only rows
+      // starting with sb-sec-v1: go through decryption; others pass through.
+      const decryptSecretRows = (rows) =>
+        Promise.all(
+          rows.map(async (msg) =>
+            isSecretChatEnvelopeBody(msg?.body)
+              ? await decryptSecretChatMessage(
+                  { id: requestChatId, type: chatType },
+                  msg,
+                )
+              : msg,
+          ),
+        ).then((decrypted) => decrypted.filter(Boolean));
       const allowSystemEvents =
         String(chatType || "").toLowerCase() !== "channel";
-      const nextMessages = (data.messages || []).map((msg) => {
+      const decryptedServerRows = await decryptSecretRows(data.messages || []);
+      const nextMessages = decryptedServerRows.map((msg) => {
         const date = parseServerDate(msg.created_at);
         const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
         const readByMe =
@@ -362,17 +381,26 @@ export function useMessagesLoader({
             ([id, color]) => Boolean(id) && Boolean(color),
           ),
       );
+      const replyBodyByMessageId = new Map(
+        nextMessages
+          .filter((message) => isSecretChatEnvelopeBody(message?.body) === false)
+          .map((message) => [String(message?.id || ""), message.body]),
+      );
       const nextMessagesWithReplyIcons = nextMessages.map((message) => {
         if (!message?.replyTo) return message;
         const replyId = String(message.replyTo.id || "");
         if (!replyId) return message;
         const resolvedIcon = replyIconByMessageId.get(replyId) || null;
         const resolvedColor = replyColorByMessageId.get(replyId) || null;
-        if (!resolvedIcon && !resolvedColor) return message;
+        const resolvedBody = replyBodyByMessageId.get(replyId);
+        const replyBodyIsEnvelope = isSecretChatEnvelopeBody(message.replyTo.body);
+        const useResolvedBody = replyBodyIsEnvelope && resolvedBody !== undefined;
+        if (!resolvedIcon && !resolvedColor && !useResolvedBody) return message;
         return {
           ...message,
           replyTo: {
             ...message.replyTo,
+            ...(useResolvedBody ? { body: resolvedBody } : {}),
             icon: resolvedIcon || message.replyTo.icon || null,
             color: resolvedColor || message.replyTo.color || null,
           },

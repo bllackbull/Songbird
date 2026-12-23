@@ -389,6 +389,163 @@ describe("chatApi.prepareFilesForMessage", () => {
   });
 });
 
+describe("chatApi secret-encrypted uploads", () => {
+  const extractSpy = () =>
+    vi.spyOn(mediaPreprocess, "extractMediaPreprocessMetadata");
+
+  beforeEach(() => {
+    extractSpy().mockResolvedValue({
+      width: 800,
+      height: 600,
+      duration: 9,
+      clientWebpThumbBase64: "data:image/webp;base64,thumb",
+      waveform: [0.3],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+  });
+
+  const cipherItem = (name) => ({
+    file: new File(["ciphertext"], "encrypted.bin", {
+      type: "application/octet-stream",
+    }),
+    name,
+    mimeType: "image/png",
+    width: 800,
+    height: 600,
+    durationSeconds: 3,
+    waveform: [0.9],
+  });
+
+  test("presignUploadFile secret mode forces opaque e2ee payload and skips metadata extraction", async () => {
+    const spy = extractSpy();
+    const payloads = [];
+    globalThis.fetch = vi.fn(async (url, options = {}) => {
+      if (url === "/api/uploads/presign") payloads.push(JSON.parse(options.body));
+      return {
+        ok: true,
+        json: async () => ({
+          type: "remote",
+          uploadUrl: "https://storage.example/put?sig=1",
+          storageKey: "uploads/enc1.enc",
+          fileId: "f1",
+        }),
+      };
+    });
+    const item = cipherItem("real-photo.png");
+    await presignUploadFile(item.file, {
+      filename: "real-photo.png",
+      contentType: "image/png",
+      fileSize: 123,
+      width: 800,
+      secretEncrypted: true,
+    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(payloads[0]).toEqual(
+      expect.objectContaining({
+        filename: "encrypted.bin",
+        contentType: "application/octet-stream",
+        encryptionType: "e2ee",
+        width: null,
+        height: null,
+        duration: null,
+        clientWebpThumbBase64: null,
+        blurhash: null,
+        waveform: null,
+      }),
+    );
+    expect(JSON.stringify(payloads[0])).not.toContain("real-photo.png");
+  });
+
+  test("prepareFilesForMessage secret mode all-presigned returns only presigned opaque files", async () => {
+    const payloads = [];
+    globalThis.fetch = vi.fn(async (url, options = {}) => {
+      if (url === "/api/uploads/presign") {
+        payloads.push(JSON.parse(options.body));
+        return {
+          ok: true,
+          json: async () => ({
+            type: "remote",
+            uploadUrl: "https://storage.example/put?sig=1",
+            storageKey: `uploads/enc-${payloads.length}.enc`,
+            fileId: `f${payloads.length}`,
+          }),
+        };
+      }
+      return { ok: true, status: 200 };
+    });
+    const result = await prepareFilesForMessage(
+      [cipherItem("a-real.png"), cipherItem("b-real.png")],
+      { secretEncrypted: true },
+    );
+    expect(result.localFiles).toEqual([]);
+    expect(result.presignedFiles).toHaveLength(2);
+    expect(result.fileMeta).toHaveLength(2);
+    for (const meta of result.fileMeta) {
+      expect(meta).toEqual(
+        expect.objectContaining({
+          originalName: "encrypted.bin",
+          mimeType: "application/octet-stream",
+          encryptionType: "e2ee",
+          width: null,
+          height: null,
+          durationSeconds: null,
+          blurhash: null,
+          waveform: null,
+        }),
+      );
+    }
+    expect(payloads.every((p) => p.encryptionType === "e2ee")).toBe(true);
+    expect(JSON.stringify(payloads)).not.toContain("real.png");
+  });
+
+  test("prepareFilesForMessage secret mode presign unavailable for all returns all local, no throw", async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "no presign here" }),
+    }));
+    const result = await prepareFilesForMessage(
+      [cipherItem("a-real.png"), cipherItem("b-real.png")],
+      { secretEncrypted: true },
+    );
+    expect(result.presignedFiles).toEqual([]);
+    expect(result.localFiles).toHaveLength(2);
+    expect(result.fileMeta[0].encryptionType).toBe("e2ee");
+    expect(result.fileMeta[0].originalName).toBe("encrypted.bin");
+  });
+
+  test("prepareFilesForMessage secret mode mixed presign success throws all-or-nothing", async () => {
+    let calls = 0;
+    globalThis.fetch = vi.fn(async (url) => {
+      if (url === "/api/uploads/presign") {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            ok: true,
+            json: async () => ({
+              type: "remote",
+              uploadUrl: "https://storage.example/put?sig=1",
+              storageKey: "uploads/enc-1.enc",
+              fileId: "f1",
+            }),
+          };
+        }
+        return { ok: false, status: 500, json: async () => ({ error: "down" }) };
+      }
+      return { ok: true, status: 200 };
+    });
+    await expect(
+      prepareFilesForMessage([cipherItem("a-real.png"), cipherItem("b-real.png")], {
+        secretEncrypted: true,
+      }),
+    ).rejects.toThrow("Secret upload transport unavailable for some files.");
+  });
+});
+
 describe("chatApi.fetchIncomingCall", () => {
   const originalFetch = globalThis.fetch;
 

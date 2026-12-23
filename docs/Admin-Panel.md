@@ -28,6 +28,7 @@ There are two primary ways to grant an account **owner** or **admin** privileges
   # Select "Create user" or "Edit user"
   # Follow prompts and select either "owner" or "admin" role
   ```
+
   :::info You can also use [database commands](./Database-Commands.md) if you prefer:
 
    ```bash
@@ -38,6 +39,7 @@ There are two primary ways to grant an account **owner** or **admin** privileges
    npm run db:user:edit
    # Follow prompts and select either "owner" or "admin" role
    ```
+
   :::
 
 2. Log in to your Songbird instance with the promoted account.
@@ -55,8 +57,10 @@ For deployments on PaaS providers (such as Render, Railway, or Fly.io) or contai
 5. Click **Claim Privileges**.
 
 :::info Privilege Promotion Rules
+
 - **First Claim (Owner)**: If no user currently holds the **owner** role, the claiming user is promoted to **owner**.
 - **Subsequent Claims (Admin)**: If an owner already exists, claiming privileges promotes the user to **admin**.
+
 :::
 
 :::warning HTTPS Required
@@ -191,6 +195,10 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 - Video calls toggle (live)
 - Max call duration in minutes (0 = unlimited) — restart required
 
+#### Secret Chats
+
+- Secret chats feature enabled (live) — allows users to start new end-to-end encrypted secret chats. Turning it off blocks new secret chats.
+
 #### Secrets (owner-only)
 
 - Read-only system secrets: Remote channel tick secret, Worker webhook secret, Admin API token. Visible only to the server owner, never to admins.
@@ -215,6 +223,7 @@ Database-backed logs of admin actions:
 - System actions
 
 Each entry includes:
+
 - Timestamp
 - Actor (who performed the action)
 - Action type and description
@@ -223,6 +232,7 @@ Each entry includes:
 ### System Logs
 
 Aggregated logs from multiple sources:
+
 - Systemd journal (if running via systemd)
 - Direct log files
 
@@ -233,14 +243,17 @@ Perform system administration tasks:
 ### Database Operations
 
 **Backup**
+
 - Download a timestamped engine-native database backup
 - SQLite downloads a `.db` file; PostgreSQL downloads a native `.dump` archive created with `pg_dump`
 
 **Restore**
+
 - SQLite backups can be uploaded and restored while the service is running
 - PostgreSQL restore is deliberately offline-only: stop Songbird, then use `npm run db:restore -- -y --file <backup.dump>`
 
 **Vacuum**
+
 - SQLite compacts the database file with `VACUUM`
 - PostgreSQL runs native `VACUUM ANALYZE`
 - Reclaims unused space and is recommended periodically for large databases
@@ -248,16 +261,19 @@ Perform system administration tasks:
 ### System Control
 
 **Version Check**
+
 - Check current installed version
 - Compare with latest GitHub release
 - See if update is available
 
 **Restart Service**
+
 - Restart the Songbird server
 - Applies pending changes
 - Reconnects all clients
 
 **Stop Service**
+
 - Gracefully stop the Songbird server
 - Requires manual start via systemd/Docker
 
@@ -273,12 +289,14 @@ Service control (restart/stop) requires the right setup depending on deployment:
 ### Danger Zone
 
 **Clear All Messages**
+
 - Delete all messages from all chats
 - Preserves chat structure and membership
 - Preserves user accounts
 - Irreversible operation
 
 **Reset Database**
+
 - Clears users, chats, messages, sessions, and stored message files while preserving the schema and runtime settings
 - Irreversible operation
 
@@ -298,6 +316,7 @@ ADMIN_PANEL=false
 ```
 
 When disabled:
+
 - Admin button hidden from UI
 - Admin API endpoints return 403
 - Existing owner and admin accounts remain but cannot access panel
@@ -337,4 +356,3 @@ npm run db:inspect
 ```
 
 See [Database Commands](./Database-Commands.md) for full CLI reference.
-

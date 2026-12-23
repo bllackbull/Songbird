@@ -67,6 +67,15 @@ import {
 } from "../utils/chatCache.js";
 import { getMessageFiles } from "../utils/messageContent.js";
 import {
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+  buildSecretFileManifest,
+  encryptSecretChatMessage,
+  hasSecretChatRecord,
+  isSecretChatEnvelopeBody,
+  isSecretChatType,
+  maybeRekeySecretChat,
+} from "../utils/secretChatMessages.js";
+import {
   isMessageAuthoredByUser,
   isMessageFromOtherUser,
   isRemoteChannelMessage,
@@ -127,7 +136,36 @@ import {
   uploadAvatar,
   uploadAvatarFile,
   prepareFilesForMessage,
+  createSecretChat,
+  acceptSecretChat,
+  destroySecretChat,
+  abandonSecretChat,
 } from "../api/chatApi.js";
+import {
+  startSecretChat as startSecretChatHandshake,
+  acceptSecretChatHandshake as runSecretChatHandshake,
+} from "../utils/secretChatHandshake.js";
+import {
+  clearAllSecretChatKeys,
+  deleteSecretChatKeys,
+  listSecretChatKeyIds,
+  loadSecretChatKeys,
+  saveSecretChatKeys,
+} from "../utils/secretChatKeys.js";
+import {
+  clearSecretDecryptedCache,
+  deleteSecretDecryptedRow,
+} from "../utils/secretChatMessages.js";
+import {
+  clearSecretFileBlobCache,
+  clearSecretFileBlobsForChat,
+} from "../utils/secretFileDownload.js";
+import {
+  generateSecretChatKeyPair,
+  deriveSecretChatKey,
+  encryptSecretFile,
+  computeKeyPicture,
+} from "../crypto/secretChat.js";
 import { useMessageMaxChars } from "../settings/appConfig.js";
 import {
   MOBILE_CLOSE_ANIMATION_MS,
@@ -970,11 +1008,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       ? (activeChat?.group_color || "#10b981")
       : (msg.color || "#10b981");
     const preview = resolveReplyPreview(msg);
+    const isUndecryptedSecret =
+      isActiveSecretChat && isSecretChatEnvelopeBody(msg.body);
     setReplyTarget({
       id: targetId,
       username: msg.username || "",
       nickname: msg.nickname || "",
-      body: preview.text,
+      body: isUndecryptedSecret ? "Encrypted message" : preview.text,
       icon: preview.icon,
       displayName: replyName || "Unknown",
       color: replyColor,
@@ -1317,7 +1357,16 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     const targetChatId = String(chatId || "");
     if (!targetChatId) return;
     const previewTime = createdAt || new Date().toISOString();
-    const previewBody = normalizeMessageBody(body).trim();
+    // Secret chats: the wire body is an envelope; never surface it in the
+    // sidebar. Fail closed on cold start (chats not loaded yet): a record
+    // that may be a secret envelope renders as the placeholder, never raw.
+    const chatType = chats.find((chat) => String(chat.id) === String(chatId))?.type;
+    const isSecret =
+      isSecretChatType(chatType) ||
+      (!chatType && isSecretChatEnvelopeBody(body));
+    const previewBody = isSecret && isSecretChatEnvelopeBody(body)
+      ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+      : normalizeMessageBody(body).trim();
     const previewFiles = Array.isArray(files)
       ? files.map((file) => ({
           id: file?.id || file?._localId || null,
@@ -1691,27 +1740,6 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     };
   }, []);
 
-  useEffect(() => {
-    const totalUnreadCount = chats.reduce(
-      (sum, chat) =>
-        sum + (chat?._muted ? 0 : Number(chat?.unread_count || 0)),
-      0,
-    );
-    const totalUnread = totalUnreadCount > 0 ? formatCompactCount(totalUnreadCount) : 0;
-
-    document.title =
-      totalUnreadCount > 0
-        ? `Songbird | ${totalUnread} new message${totalUnreadCount === 1 ? "" : "s"}`
-        : "Songbird";
-    if (navigator?.setAppBadge) {
-      if (totalUnreadCount > 0) {
-        navigator.setAppBadge(totalUnreadCount).catch(() => null);
-      } else if (navigator.clearAppBadge) {
-        navigator.clearAppBadge().catch(() => null);
-      }
-    }
-  }, [chats]);
-
   const getNetworkBackoffMultiplier = () => {
     if (typeof navigator === "undefined") return 1;
     const connection =
@@ -1918,6 +1946,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const {
     activeId,
     visibleChats,
+    availableChats,
     activeChat,
     activeMembers,
     isActiveGroupChat,
@@ -1941,6 +1970,135 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     activeChatTypeRef,
     activePeer,
   });
+
+  // Unread aggregates exclude chats hidden on this device (keyless secret
+  // chats), so they leak neither a count nor a title/badge bump.
+  useEffect(() => {
+    const totalUnreadCount = availableChats.reduce(
+      (sum, chat) =>
+        sum + (chat?._muted ? 0 : Number(chat?.unread_count || 0)),
+      0,
+    );
+    const totalUnread = totalUnreadCount > 0 ? formatCompactCount(totalUnreadCount) : 0;
+
+    document.title =
+      totalUnreadCount > 0
+        ? `Songbird | ${totalUnread} new message${totalUnreadCount === 1 ? "" : "s"}`
+        : "Songbird";
+    if (navigator?.setAppBadge) {
+      if (totalUnreadCount > 0) {
+        navigator.setAppBadge(totalUnreadCount).catch(() => null);
+      } else if (navigator.clearAppBadge) {
+        navigator.clearAppBadge().catch(() => null);
+      }
+    }
+  }, [availableChats]);
+
+  // Secret chats are pending until the recipient accepts. The local key record
+  // is the only device-bound signal available: the initiator stores one with a
+  // null peer key, while the recipient stores nothing until accepting.
+  const isActiveSecretChat = isSecretChatType(activeChat?.type);
+  const [activeSecretKeys, setActiveSecretKeys] = useState({
+    chatId: null,
+    loaded: false,
+    record: null,
+  });
+  const [secretKeysVersion, setSecretKeysVersion] = useState(0);
+  const [secretChatError, setSecretChatError] = useState("");
+  const [acceptInFlight, setAcceptInFlight] = useState(false);
+  const [profileStartSecretError, setProfileStartSecretError] = useState("");
+  // The initiator accepted by the peer: derive the shared key from the
+  // responder key announced in the SSE state event and persist it locally.
+  const handleSecretChatActivated = useCallback(
+    async (payload) => {
+      const chatId = String(payload?.chatId || "");
+      const responderPublicKey = payload?.responderPublicKey;
+      const initiatorPublicKey = payload?.initiatorPublicKey;
+      if (!chatId || !responderPublicKey || !initiatorPublicKey) return;
+      const record = await loadSecretChatKeys(chatId);
+      // Idempotent: only a pending initiator record needs finalizing.
+      if (!record || record.peerPublicKeyBase64) return;
+      const epoch = Number(record.epoch || 0);
+      const epochKey = await deriveSecretChatKey(
+        record.privateKey,
+        responderPublicKey,
+        epoch,
+      );
+      await saveSecretChatKeys(chatId, {
+        ...record,
+        peerPublicKeyBase64: responderPublicKey,
+        keyPicture: await computeKeyPicture(initiatorPublicKey, responderPublicKey),
+        epochKeys: { ...(record.epochKeys || {}), [epoch]: epochKey },
+      });
+      setSecretKeysVersion((v) => v + 1);
+      if (String(activeChatIdRef.current || "") === chatId) {
+        scheduleMessageRefreshRef.current?.(chatId, { preserveHistory: true });
+      }
+    },
+    [],
+  );
+  useEffect(() => {
+    let cancelled = false;
+    setActiveSecretKeys({ chatId: activeChatId, loaded: false, record: null });
+    setSecretChatError("");
+    if (!activeChatId || !isActiveSecretChat) return undefined;
+    loadSecretChatKeys(activeChatId)
+      .then((record) => {
+        if (!cancelled) {
+          setActiveSecretKeys({ chatId: activeChatId, loaded: true, record: record || null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActiveSecretKeys({ chatId: activeChatId, loaded: true, record: null });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChatId, isActiveSecretChat, secretKeysVersion]);
+  const secretKeysReady =
+    isActiveSecretChat &&
+    activeSecretKeys.chatId === activeChatId &&
+    activeSecretKeys.loaded;
+  // Offline catch-up: if the peer accepted while this initiator device was
+  // offline, finalize the shared key from the chat list's handshake fields.
+  useEffect(() => {
+    if (
+      !secretKeysReady ||
+      !activeChat?.id ||
+      activeChat.secret_state !== "active" ||
+      !activeChat.secret_responder_key ||
+      !activeChat.secret_initiator_key ||
+      !activeSecretKeys.record ||
+      activeSecretKeys.record.peerPublicKeyBase64
+    ) {
+      return;
+    }
+    void handleSecretChatActivated({
+      chatId: activeChat.id,
+      responderPublicKey: activeChat.secret_responder_key,
+      initiatorPublicKey: activeChat.secret_initiator_key,
+    }).catch(() => null);
+  }, [
+    secretKeysReady,
+    activeChat?.id,
+    activeChat?.secret_state,
+    activeChat?.secret_responder_key,
+    activeChat?.secret_initiator_key,
+    activeSecretKeys.record,
+    handleSecretChatActivated,
+  ]);
+  const secretChatState = secretKeysReady
+    ? activeChat?.secret_state === "discarded"
+      ? "discarded"
+      : activeSecretKeys.record
+        ? activeSecretKeys.record.peerPublicKeyBase64
+          ? "active"
+          : "pending-initiator"
+        : "pending-recipient"
+    : null;
+
   const activeHeaderAvatarIcon = isActiveSavedChat ? (
     <Bookmark size={18} className="text-white" />
   ) : null;
@@ -2194,6 +2352,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     setEditMode(true);
   };
   const handleDeleteChats = () => requestDeleteChats(selectedChats);
+  const deleteTargetIds = pendingDeleteIds.length ? pendingDeleteIds : selectedChats;
+  const isSecretDelete =
+    deleteTargetIds.length > 0 &&
+    deleteTargetIds.some((id) =>
+      chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
+    );
   const handleOpenWhatsNew = () => openWhatsNew();
 
   const displayName = user.nickname || user.username;
@@ -3155,6 +3319,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   const canDeleteMessageForEveryone = useCallback(
     (message) => {
+      if (isActiveSecretChat) return true;
       if (String(activeChat?.type || "").toLowerCase() === "saved") return false;
       if (isActiveChannelChat && !canCurrentUserEditGroup) return false;
       const messageAuthor = String(message?.username || "").toLowerCase();
@@ -3163,7 +3328,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (messageAuthor === currentUsername) return true;
       return canCurrentUserEditGroup;
     },
-    [activeChat?.type, canCurrentUserEditGroup, isActiveChannelChat, user?.username],
+    [activeChat?.type, canCurrentUserEditGroup, isActiveChannelChat, isActiveSecretChat, user?.username],
   );
 
   const canEditMessageFromContext = useCallback(
@@ -3277,6 +3442,29 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           }
         }),
       );
+      // A secret chat is destroyed for both sides: the server call must win
+      // before this device wipes its keys, or the peer's copy survives.
+      const secretChatIds = idsToHide.filter((id) =>
+        chats.some((chat) => chat.id === id && isSecretChatType(chat.type)),
+      );
+      await Promise.all(
+        secretChatIds.map((id) =>
+          destroySecretChat(id).catch(() => {}),
+        ),
+      );
+      await Promise.all(
+        secretChatIds.map((id) => deleteSecretChatKeys(id).catch(() => {})),
+      );
+      if (secretChatIds.length) {
+        await Promise.all(
+          secretChatIds.map((id) => clearSecretDecryptedCache(id).catch(() => {})),
+        );
+        await Promise.all(
+          secretChatIds.map((id) =>
+            clearSecretFileBlobsForChat(id).catch(() => {}),
+          ),
+        );
+      }
       await hideChats({ username: user.username, chatIds: idsToHide });
     } catch {
       // ignore
@@ -3663,6 +3851,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       );
       if (!normalizedChatId || !deletedIds.length) return;
       const deletedSet = new Set(deletedIds);
+      deletedIds.forEach((id) => {
+        void deleteSecretDecryptedRow(normalizedChatId, id).catch(() => {});
+      });
 
       const pruneCachePayload = (cached) => {
         if (!cached || !Array.isArray(cached.messages)) {
@@ -3796,6 +3987,11 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (!notificationsActive) return;
       const rawBody = normalizeMessageBody(meta?.body ?? payload?.body).trim();
       if (/^\[\[(?:system|call):/i.test(rawBody)) return;
+      // Secret chats: the wire body is an envelope — keep it out of
+      // notifications like every other surface.
+      const notificationBody = isSecretChatEnvelopeBody(rawBody)
+        ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+        : rawBody;
       const senderName = String(payload?.username || "").trim();
       const isOwnEvent =
         senderName.toLowerCase() === String(user?.username || "").toLowerCase() &&
@@ -3806,6 +4002,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       if (pageFocused) return;
       const chat = chats.find((conv) => String(conv.id) === payloadChatId);
       if (chat?._muted) return;
+      // Keyless secret chats are hidden on this device: no notification either.
+      if (
+        isSecretChatType(chat?.type || payload?.chatType) &&
+        !availableChats.some((conv) => String(conv.id) === payloadChatId)
+      ) {
+        return;
+      }
       let title = "New message";
       if (chat) {
         if (chat.type === "dm") {
@@ -3839,7 +4042,36 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       } else if (senderName) {
         title = senderName;
       }
-      const messageBody = normalizeMessageBody(meta?.body ?? payload?.body).trim();
+      // Secret chats: the body is always generic and the title is always the
+      // sender's nickname/username, never a chat name or preview.
+      if (chat?.type === "secret_dm") {
+        const secretSenderMember = (chat.members || []).find(
+          (member) =>
+            String(member?.username || "").toLowerCase() ===
+            String(senderName || "").toLowerCase(),
+        );
+        const secretTitle =
+          secretSenderMember?.nickname ||
+          secretSenderMember?.username ||
+          senderName;
+        try {
+          const secretNotification = new Notification(
+            secretTitle || "New message",
+            {
+              body: "New message",
+              tag: payloadChatId ? `chat-${payloadChatId}` : undefined,
+              renotify: true,
+            },
+          );
+          secretNotification.onclick = () => {
+            window.focus();
+          };
+        } catch {
+          // ignore notification errors
+        }
+        return;
+      }
+      const messageBody = notificationBody;
       const summaryText = String(payload?.summaryText || "").trim();
       const derivedSummary = chat ? summarizeFiles(chat.last_message_files) : "";
       const isGenericBody =
@@ -3876,6 +4108,22 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         ? payload.messageIds
         : [];
       pruneDeletedMessagesFromCache(payloadChatId, messageIds);
+    },
+    onChatDeleted: (payload) => {
+      const payloadChatId = String(payload?.chatId || "");
+      if (!payloadChatId) return;
+      // Destroyed for both sides: drop this device's keys and any cached
+      // messages, and close the chat if it is open.
+      deleteSecretChatKeys(payloadChatId).catch(() => {});
+      void clearSecretDecryptedCache(payloadChatId).catch(() => {});
+      void clearSecretFileBlobsForChat(payloadChatId).catch(() => {});
+      void deleteIdbCache(
+        CACHE_STORES.messages,
+        buildMessagesCacheKey(user.username, payloadChatId),
+      ).catch(() => {});
+      if (String(activeChatIdRef.current || "") === payloadChatId) {
+        closeChat();
+      }
     },
     onChatRead: (payload) => {
       const payloadChatId = String(payload?.chatId || "");
@@ -3925,6 +4173,13 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           delete next[deletedChatId];
           return next;
         });
+      }
+    },
+    onSecretChatState: (payload) => {
+      if (String(payload?.state || "") === "active") {
+        void handleSecretChatActivated(payload).catch(() => null);
+      } else if (String(payload?.state || "") === "discarded") {
+        void loadChatsRef.current?.();
       }
     },
     onSessionRevoked: () => {
@@ -4131,38 +4386,180 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           (item) => item?.file instanceof Blob,
         );
 
-        let prepResult = { presignedFiles: [], localFiles: [], fileMeta: [] };
-        try {
-          prepResult = await prepareFilesForMessage(fileItems, {
+        const targetChatType =
+          chats.find((chat) => String(chat.id) === String(targetChatId))?.type ||
+          (String(activeChatIdRef.current || "") === String(targetChatId || "")
+            ? activeChatTypeRef.current
+            : null);
+        const isSecretSend =
+          Boolean(pendingMessage._isSecretDm) || isSecretChatType(targetChatType);
+
+        let secretPrepared = pendingMessage._secretPrepared || null;
+        if (isSecretSend && !secretPrepared) {
+          // Preflight: the manifest envelope must fit the server's 65536-char
+          // secret cap. Estimate plaintext (base64 inflates ~4/3) before any
+          // encryption or upload burns a sequence / presign.
+          const estimatedPlainChars =
+            String(pendingMessage.body || "").length +
+            fileItems.reduce(
+              (sum, item) =>
+                sum +
+                512 +
+                String(item.name || item.file?.name || "").length +
+                String(item.mimeType || item.file?.type || "").length +
+                (item.waveform ? JSON.stringify(item.waveform).length : 0),
+              0,
+            ) +
+            64;
+          if (Math.ceil((estimatedPlainChars * 4) / 3) + 32 > 65536) {
+            throw new Error("This secret message is too large to send with its files.");
+          }
+
+          const cipherItems = [];
+          for (const item of fileItems) {
+            const base = {
+              nonce:
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `file-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+              kind: item.kind || pendingMessage._uploadType || "document",
+              name: item.name || item.file?.name || "encrypted.bin",
+              mimeType: item.mimeType || item.file?.type || "application/octet-stream",
+              sizeBytes: Number(item.sizeBytes ?? item.file?.size ?? 0),
+              width: item.width ?? null,
+              height: item.height ?? null,
+              durationSeconds: item.durationSeconds ?? null,
+              waveform: item.waveform ?? null,
+            };
+            const encrypted = await encryptSecretFile(item.file);
+            const cipherFile = new File([encrypted.ciphertext], "encrypted.bin", {
+              type: "application/octet-stream",
+            });
+            // item.file stays the plaintext blob (sender-device previews keep
+            // working) and must never be swapped for ciphertext: a retry after
+            // a failed prep re-encrypts item.file, and ciphertext-as-input
+            // would double-encrypt into an unplayable blob.
+            cipherItems.push({
+              ...base,
+              file: cipherFile,
+              keyB64: encrypted.keyB64,
+              fileNonceB64: encrypted.fileNonceB64,
+              chunkSize: encrypted.chunkSize,
+            });
+          }
+
+          const prep = await prepareFilesForMessage(cipherItems, {
+            secretEncrypted: true,
             onProgress: (_idx, pct) => {
               if (typeof setPendingUploadProgress === "function") {
                 setPendingUploadProgress(pendingMessage._clientId, pct, targetChatId);
               }
             },
           });
-        } catch (err) {
-          console.warn("[uploadPendingMessageWithProgress] prepareFilesForMessage failed:", err);
+          const manifestFiles = cipherItems.map((ci, idx) => ({
+            nonce: ci.nonce,
+            storageKey: prep.presignedFiles[idx]?.storageKey,
+            kind: ci.kind,
+            name: ci.name,
+            mimeType: ci.mimeType,
+            sizeBytes: ci.sizeBytes,
+            width: ci.width,
+            height: ci.height,
+            durationSeconds: ci.durationSeconds,
+            waveform: ci.waveform,
+            keyB64: ci.keyB64,
+            fileNonceB64: ci.fileNonceB64,
+            chunkSize: ci.chunkSize,
+          }));
+          const wireBody = await encryptSecretChatMessage(
+            targetChatId,
+            buildSecretFileManifest({
+              text: String(pendingMessage.body || ""),
+              files: manifestFiles,
+            }),
+          );
+          if (!wireBody) {
+            throw new Error(
+              "Cannot encrypt the message. Re-open the chat to restore the keys.",
+            );
+          }
+          secretPrepared = {
+            cipherItems,
+            presignedFiles: prep.presignedFiles,
+            wireBody,
+          };
+          pendingMessage._secretPrepared = secretPrepared;
+          // In-memory only (this closure and the live row): lost on reload,
+          // where a mid-retry row rebuilds its envelope — never resend stale
+          // ciphertext across a reload.
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg?._clientId === pendingMessage._clientId
+                ? { ...msg, _secretPrepared: secretPrepared, _wireBody: wireBody }
+                : msg,
+            ),
+          );
         }
 
-        const { presignedFiles = [] } = prepResult;
-        const usedRemote = presignedFiles.length > 0;
-
-        if (usedRemote) {
-          form.append("storageKeys", JSON.stringify(presignedFiles));
-        } else {
-          const fileMeta = [];
-          fileItems.forEach((item) => {
-            const filename = item.name || item.file.name || "upload.bin";
-            form.append("files", item.file, filename);
-            fileMeta.push({
-              width: Number.isFinite(Number(item.width)) ? Number(item.width) : null,
-              height: Number.isFinite(Number(item.height)) ? Number(item.height) : null,
-              durationSeconds: Number.isFinite(Number(item.durationSeconds))
-                ? Number(item.durationSeconds)
-                : null,
+        if (isSecretSend) {
+          form.set("body", secretPrepared.wireBody);
+          if (secretPrepared.presignedFiles.length > 0) {
+            form.append("storageKeys", JSON.stringify(secretPrepared.presignedFiles));
+          } else {
+            secretPrepared.cipherItems.forEach((ci) => {
+              form.append("files", ci.file, "encrypted.bin");
             });
-          });
-          form.append("fileMeta", JSON.stringify(fileMeta));
+            form.append(
+              "fileMeta",
+              JSON.stringify(
+                secretPrepared.cipherItems.map((ci) => ({
+                  originalName: "encrypted.bin",
+                  mimeType: "application/octet-stream",
+                  sizeBytes: ci.file.size,
+                  width: null,
+                  height: null,
+                  durationSeconds: null,
+                  blurhash: null,
+                  waveform: null,
+                  encryptionType: "e2ee",
+                })),
+              ),
+            );
+          }
+        } else {
+          let prepResult = { presignedFiles: [], localFiles: [], fileMeta: [] };
+          try {
+            prepResult = await prepareFilesForMessage(fileItems, {
+              onProgress: (_idx, pct) => {
+                if (typeof setPendingUploadProgress === "function") {
+                  setPendingUploadProgress(pendingMessage._clientId, pct, targetChatId);
+                }
+              },
+            });
+          } catch (err) {
+            console.warn("[uploadPendingMessageWithProgress] prepareFilesForMessage failed:", err);
+          }
+
+          const { presignedFiles = [] } = prepResult;
+          const usedRemote = presignedFiles.length > 0;
+
+          if (usedRemote) {
+            form.append("storageKeys", JSON.stringify(presignedFiles));
+          } else {
+            const fileMeta = [];
+            fileItems.forEach((item) => {
+              const filename = item.name || item.file.name || "upload.bin";
+              form.append("files", item.file, filename);
+              fileMeta.push({
+                width: Number.isFinite(Number(item.width)) ? Number(item.width) : null,
+                height: Number.isFinite(Number(item.height)) ? Number(item.height) : null,
+                durationSeconds: Number.isFinite(Number(item.durationSeconds))
+                  ? Number(item.durationSeconds)
+                  : null,
+              });
+            });
+            form.append("fileMeta", JSON.stringify(fileMeta));
+          }
         }
 
       const xhr = new XMLHttpRequest();
@@ -4248,7 +4645,15 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!clientId || sendingClientIdsRef.current.has(clientId)) return;
 
     const maxMessageChars = messageMaxChars;
-    if (!hasFiles && String(pendingMessage.body || "").length > maxMessageChars) {
+    // Secret rows carry ciphertext in _wireBody and plaintext in body; the
+    // server limit applies to the plaintext the user typed, so validate that
+    // (body here is already the plaintext for secret rows).
+    const isSecretWireRow = Boolean(pendingMessage._wireBody);
+    if (
+      !hasFiles &&
+      !isSecretWireRow &&
+      String(pendingMessage.body || "").length > maxMessageChars
+    ) {
       setUploadError(`Message must be ${maxMessageChars} characters or less.`);
       setMessages((prev) =>
         prev.map((msg) =>
@@ -4276,16 +4681,17 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         }
         data = await uploadPendingMessageWithProgress(pendingMessage, targetChatId);
       } else {
+        const wireBody = pendingMessage._wireBody ?? pendingMessage.body;
         const res = isEditingExistingMessage
           ? await editMessage({
               username: user.username,
-              body: pendingMessage.body,
+              body: wireBody,
               chatId: targetChatId,
               messageId: pendingMessage._editMessageId,
             })
           : await sendMessage({
               username: user.username,
-              body: pendingMessage.body,
+              body: wireBody,
               chatId: targetChatId,
               replyToMessageId: pendingMessage.replyTo?.id || null,
               clientRequestId: String(clientId),
@@ -4331,6 +4737,37 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       });
 
       const serverId = data?.id || data?._serverId || null;
+      // Secret sends: the server's response rows are opaque (encrypted.bin,
+      // no descriptor), so swapping them in verbatim makes the sender's own
+      // row render "Media unavailable" until the decrypted server echo
+      // replaces it. The sender already holds each file's descriptor and
+      // manifest fields in _secretPrepared — merge them onto the response
+      // rows (same fields mergeSecretFileManifest applies for receivers).
+      const secretCipherItems =
+        pendingMessage?._secretPrepared?.cipherItems || null;
+      const decorateSecretResponseFiles = (list) =>
+        !secretCipherItems
+          ? list
+          : list.map((file, idx) => {
+              const ci = secretCipherItems[idx];
+              if (!ci) return file;
+              return {
+                ...file,
+                kind: ci.kind,
+                name: ci.name,
+                mimeType: ci.mimeType,
+                sizeBytes: ci.sizeBytes,
+                width: ci.width,
+                height: ci.height,
+                durationSeconds: ci.durationSeconds,
+                waveform: ci.waveform ?? file.waveform,
+                _secretFile: {
+                  keyB64: ci.keyB64,
+                  fileNonceB64: ci.fileNonceB64,
+                  chunkSize: ci.chunkSize,
+                },
+              };
+            });
 
       if (isTargetActive) {
         setMessages((prev) => {
@@ -4369,7 +4806,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
                     _uploadProgress: keepPendingUntilServerEcho ? 100 : null,
                     expiresAt: calculatedExpiresAt || msg.expiresAt || null,
                     files: responseFiles
-                      ? responseFiles
+                      ? decorateSecretResponseFiles(responseFiles)
                       : (msg.files || []).map((file) => ({
                           ...file,
                           expiresAt: calculatedExpiresAt || file?.expiresAt || file?.expires_at || null,
@@ -4391,25 +4828,45 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           const pendingDate = parseServerDate(createdAt);
           const pendingDayKey = `${pendingDate.getFullYear()}-${pendingDate.getMonth()}-${pendingDate.getDate()}`;
           const pendingBody = String(pendingMessage?.body || "").trim();
-          const messageFiles = (responseFiles || files).map((file) => ({
-            id: file.id,
-            _localId: file._localId || file.id,
-            kind: file.kind,
-            name: file.name || file.original_name || file.originalName || "",
-            mimeType: file.mimeType || file.mime_type || "",
-            sizeBytes: file.sizeBytes || file.size_bytes || 0,
-            width: Number.isFinite(Number(file.width ?? file.width_px)) ? Number(file.width ?? file.width_px) : null,
-            height: Number.isFinite(Number(file.height ?? file.height_px)) ? Number(file.height ?? file.height_px) : null,
-            durationSeconds: Number.isFinite(Number(file.durationSeconds ?? file.duration_seconds))
-              ? Number(file.durationSeconds ?? file.duration_seconds)
-              : null,
-            expiresAt: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
-            expires_at: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
-            url: file.url || null,
-            processing:
-              keepPendingUntilServerEcho &&
-              String(file?.mimeType || file?.mime_type || "").toLowerCase().startsWith("video/"),
-          }));
+          // Same opaque-row decoration as the in-place transition above,
+          // applied only to server rows (local pending files render from
+          // their plaintext blob and must not gain a fetch descriptor).
+          const decoratedSourceFiles = responseFiles
+            ? decorateSecretResponseFiles(responseFiles)
+            : files;
+          const messageFiles = decoratedSourceFiles.map((file, fileIndex) => {
+            const decorated = file;
+            const ci = responseFiles ? secretCipherItems?.[fileIndex] : null;
+            return {
+              id: file.id,
+              _localId: file._localId || file.id,
+              kind: decorated.kind || file.kind,
+              name: decorated.name || file.name || file.original_name || file.originalName || "",
+              mimeType: decorated.mimeType || file.mimeType || file.mime_type || "",
+              sizeBytes: decorated.sizeBytes || file.sizeBytes || file.size_bytes || 0,
+              width: Number.isFinite(Number(decorated.width ?? file.width ?? file.width_px)) ? Number(decorated.width ?? file.width ?? file.width_px) : null,
+              height: Number.isFinite(Number(decorated.height ?? file.height ?? file.height_px)) ? Number(decorated.height ?? file.height ?? file.height_px) : null,
+              durationSeconds: Number.isFinite(Number(decorated.durationSeconds ?? file.durationSeconds ?? file.duration_seconds))
+                ? Number(decorated.durationSeconds ?? file.durationSeconds ?? file.duration_seconds)
+                : null,
+              expiresAt: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
+              expires_at: file.expiresAt || file.expires_at || calculatedExpiresAt || null,
+              url: file.url || null,
+              ...(ci
+                ? {
+                    waveform: ci.waveform ?? file.waveform ?? null,
+                    _secretFile: {
+                      keyB64: ci.keyB64,
+                      fileNonceB64: ci.fileNonceB64,
+                      chunkSize: ci.chunkSize,
+                    },
+                  }
+                : {}),
+              processing:
+                keepPendingUntilServerEcho &&
+                String(file?.mimeType || file?.mime_type || "").toLowerCase().startsWith("video/"),
+            };
+          });
           return [
             ...prev,
             {
@@ -4538,7 +4995,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   useEffect(() => {
     if (!activeChatId) return;
-    const pending = messages.filter((msg) => msg._delivery === "sending");
+    const pending = messages.filter(
+      (msg) => msg._delivery === "sending" && !msg._skipPendingRetry,
+    );
     if (!pending.length) return;
     pending.forEach((msg) => {
       void sendPendingMessage(msg);
@@ -4595,7 +5054,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         typeof navigator === "undefined" || navigator.onLine !== false;
       if (!isOnline && !sseConnected) return;
       const pending = messages.filter(
-        (msg) => msg._delivery === "sending" && !msg._awaitingServerEcho,
+        (msg) =>
+          msg._delivery === "sending" &&
+          !msg._awaitingServerEcho &&
+          (msg._wireBody || !msg._skipPendingRetry),
       );
       if (!pending.length) return;
       pending.forEach((msg) => {
@@ -4621,7 +5083,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     if (!activeChatId || !isAppActive) return;
     const interval = setInterval(() => {
       const pending = messages.filter(
-        (msg) => msg._delivery === "sending" && !msg._awaitingServerEcho,
+        (msg) =>
+          msg._delivery === "sending" &&
+          !msg._awaitingServerEcho &&
+          (msg._wireBody || !msg._skipPendingRetry),
       );
       if (!pending.length) return;
       pending.forEach((msg) => {
@@ -4654,6 +5119,11 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
   useEffect(() => {
     if (!activeChatId) return;
+    // Secret chats: the rendered list holds plaintext bodies — never persist
+    // them. Skip both the memory cache and the IndexedDB write entirely.
+    // Unknown type (chat list not loaded yet) also skips: fail closed, the
+    // cache repopulates on the next write trigger.
+    if (!activeChatTypeRef.current || isSecretChatType(activeChatTypeRef.current)) return;
     const cachePayload = {
       chatId: activeChatId,
       version: CHAT_CACHE_VERSION,
@@ -4924,7 +5394,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           })
           .map((chat) => ({
             ...chat,
-            last_message: normalizeMessageBody(chat.last_message),
+            // Secret chats: never persist the envelope or plaintext in the
+            // chat-list cache — store the placeholder instead.
+            last_message:
+              isSecretChatType(chat.type) && normalizeMessageBody(chat.last_message)
+                ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+                : normalizeMessageBody(chat.last_message),
           }));
       const normalizedPatched = normalizeFetchedChats(chats);
       setChats((prev) => normalizeFetchedChats(prev));
@@ -5388,7 +5863,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   async function handleSend(event) {
     event.preventDefault();
     if (!activeChatId) return;
-    stopTypingIndicator(activeChatId);
+    // Note: stopTypingIndicator runs after the send below. It must not fire
+    // its typing-signal POST before the message POST — tests (and chat
+    // ordering) expect the message to hit the wire first.
     const isEditingMessage = Boolean(editTarget?.id);
     const shouldSnapToBottom = !(isEditingMessage && userScrolledUpRef.current);
     if (shouldSnapToBottom) {
@@ -5405,16 +5882,21 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     const body = formData.get("message")?.toString() || "";
     if (body === "[object Object]") {
       setUploadError("Invalid message body.");
+      stopTypingIndicator(activeChatId);
       return;
     }
     const trimmedBody = body.trim();
     const hasPendingFiles = pendingUploadFiles.length > 0;
     const hasPendingVoice = Boolean(pendingVoiceMessage);
     const hasAnyPendingFiles = hasPendingFiles || hasPendingVoice;
-    if (!trimmedBody && !hasAnyPendingFiles) return;
+    if (!trimmedBody && !hasAnyPendingFiles) {
+      stopTypingIndicator(activeChatId);
+      return;
+    }
     const maxMessageChars = messageMaxChars;
     if (String(body).length > maxMessageChars) {
       setUploadError(`Message must be ${maxMessageChars} characters or less.`);
+      stopTypingIndicator(activeChatId);
       return;
     }
     if (uploadError) {
@@ -5422,6 +5904,38 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     }
 
     const isSavedChat = isActiveSavedChat;
+    const activeChatType = String(
+      chats.find((chat) => String(chat.id) === String(activeChatId))?.type ||
+        activeChatTypeRef.current ||
+        "",
+    ).toLowerCase();
+    const isSecretDm =
+      isSecretChatType(activeChatType) ||
+      (activeChatType === "" && Boolean(await hasSecretChatRecord(activeChatId)));
+    if (isSecretDm && isEditingMessage) {
+      // Secret chats reject edits server-side; never let a plaintext body
+      // leave the client through that path. Files go through the encrypted
+      // manifest path in uploadPendingMessageWithProgress instead.
+      setUploadError("Messages in secret chats cannot be edited.");
+      stopTypingIndicator(activeChatId);
+      return;
+    }
+    // Encrypt BEFORE the optimistic row is added: the pending-retry interval
+    // scans rows in _delivery "sending" and would otherwise race the awaited
+    // encryption and put the plaintext optimistic body on the wire. The
+    // plaintext optimistic row is added afterwards with the envelope already
+    // reserved for sendPendingMessage.
+    let secretEnvelope = null;
+    if (isSecretDm && !hasAnyPendingFiles) {
+      secretEnvelope = await encryptSecretChatMessage(activeChatId, trimmedBody);
+      if (!secretEnvelope) {
+        // No key record (or encryption failed): drop rather than send
+        // plaintext to a secret chat.
+        setUploadError("Cannot encrypt the message. Re-open the chat to restore the keys.");
+        stopTypingIndicator(activeChatId);
+        return;
+      }
+    }
 
     const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const createdAt = new Date().toISOString();
@@ -5450,6 +5964,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
               durationSeconds: Number.isFinite(Number(item.durationSeconds))
                 ? Number(item.durationSeconds)
                 : null,
+              waveform: item.waveform ?? null,
               url: localUrl,
               _localUrl: localUrl,
               file: item.file,
@@ -5473,6 +5988,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
                     durationSeconds: Number.isFinite(Number(pendingVoiceMessage.durationSeconds))
                       ? Number(pendingVoiceMessage.durationSeconds)
                       : null,
+                    waveform: pendingVoiceMessage.waveform ?? null,
                     url: localUrl,
                     _localUrl: localUrl,
                     file: pendingVoiceMessage.file,
@@ -5514,6 +6030,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         _delivery: "sending",
         _editMessageId: isEditingMessage ? String(editTarget.id) : null,
         _uploadType: effectiveUploadType,
+        _isSecretDm: isSecretDm || undefined,
         _files: pendingFiles,
         _createdAt: createdAt,
         _dayKey: pendingDayKey,
@@ -5522,6 +6039,48 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         read_at: isSavedChat ? createdAt : null,
         read_by_user_id: isSavedChat ? user?.id || null : null,
       };
+      if (isSecretDm) {
+        // Optimistic row (plaintext caption + local previews, as for secret
+        // text) so automatic resend of a "sending" row can reuse the
+        // _secretPrepared envelope/ciphertext instead of re-encrypting.
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: tempId,
+            username: user.username,
+            body: trimmedBody,
+            created_at: createdAt,
+            read_at: isSavedChat ? createdAt : null,
+            read_by_user_id: isSavedChat ? user?.id || null : null,
+            _clientId: tempId,
+            client_request_id: tempId,
+            _chatId: activeChatId,
+            _queuedAt: queuedAt,
+            _delivery: "sending",
+            _isSecretDm: true,
+            _dayKey: pendingDayKey,
+            _dayLabel: formatDayLabel(createdAt),
+            _timeLabel: formatTime(createdAt),
+            _uploadType: effectiveUploadType,
+            _files: pendingFiles,
+            _uploadProgress: 0,
+            _awaitingServerEcho: false,
+            replyTo: replyPayload,
+            files: pendingFiles.map((file) => ({
+              id: file.id,
+              _localId: file._localId || file.id,
+              kind: file.kind,
+              name: file.name,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+              width: file.width,
+              height: file.height,
+              durationSeconds: file.durationSeconds,
+              url: file.url,
+            })),
+          },
+        ]);
+      }
       updateOwnLatestChatPreview({
         chatId: activeChatId,
         body: pendingMessage.body,
@@ -5570,6 +6129,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         _chatId: activeChatId,
         _queuedAt: queuedAt,
         _delivery: "sending",
+        // Secret rows carry the encrypted wire body in _wireBody so any retry
+        // effect can resend ciphertext, never the plaintext local body.
+        _wireBody: isSecretDm ? secretEnvelope : undefined,
+        _skipPendingRetry: isSecretDm || undefined,
         _dayKey: pendingDayKey,
         _dayLabel: formatDayLabel(createdAt),
         _timeLabel: formatTime(createdAt),
@@ -5617,10 +6180,27 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       _delivery: "sending",
       _uploadType: effectiveUploadType,
       _files: pendingFiles,
-      body: trimmedBody,
+      // Secret rows carry the encrypted wire body for retries; `body` stays
+      // plaintext for local rendering. Normal rows have no _wireBody and
+      // behave exactly as before.
+      _wireBody: isSecretDm ? secretEnvelope : undefined,
+      body: isSecretDm ? secretEnvelope : trimmedBody,
       replyTo: replyPayload,
     };
     await sendPendingMessage(pendingMessage);
+    stopTypingIndicator(activeChatId);
+    if (isSecretDm) {
+      const rekey = await maybeRekeySecretChat(activeChatId);
+      if (rekey?.rekeyEnvelope) {
+        void sendMessage({
+          username: user.username,
+          body: rekey.rekeyEnvelope,
+          chatId: activeChatId,
+          replyToMessageId: null,
+          clientRequestId: `rekey-${tempId}`,
+        }).catch(() => null);
+      }
+    }
   }
 
   async function startDirectMessage() {
@@ -5653,6 +6233,50 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       await loadChats();
     } catch (err) {
       setNewChatError(err.message);
+    }
+  }
+
+  // Secret-chat handshake deps (real implementations); see secretChatHandshake.js.
+  const secretChatDeps = {
+    generateSecretChatKeyPair,
+    deriveSecretChatKey,
+    computeKeyPicture,
+    createSecretChat,
+    acceptSecretChat: ({ chatId, responderPublicKey }) =>
+      acceptSecretChat({ chatId, username: user.username, responderPublicKey }),
+    saveSecretChatKeys,
+  };
+
+  async function handleStartSecretChat(targetUsername) {
+    if (!user || !targetUsername) return;
+    try {
+      const { chatId } = await startSecretChatHandshake(targetUsername, secretChatDeps);
+      await loadChats({ silent: true });
+      setActiveChatId(chatId);
+      setMobileTab("chat");
+      exitSearchMode();
+      setSecretKeysVersion((version) => version + 1);
+      setProfileStartSecretError("");
+      setProfileModalOpen(false);
+    } catch (err) {
+      // Surface the failure in the 1:1 profile modal — the only secret-chat
+      // entry point. The modal stays open so the user can retry.
+      const message = err.message || "Unable to start the secret chat.";
+      setProfileStartSecretError(message);
+    }
+  }
+
+  async function handleAcceptSecretChat(chatId) {
+    if (!chatId || acceptInFlight) return;
+    setAcceptInFlight(true);
+    try {
+      await runSecretChatHandshake(chatId, secretChatDeps);
+      await loadChats({ silent: true });
+      setSecretKeysVersion((version) => version + 1);
+    } catch (err) {
+      setSecretChatError(err.message || "Unable to accept the secret chat.");
+    } finally {
+      setAcceptInFlight(false);
     }
   }
 
@@ -5839,7 +6463,18 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    // Tell the server this device is abandoning its secret chats (only the
+    // ones whose keys live here), then wipe those keys locally. The peer's
+    // history stays readable but the chat becomes discarded for both sides;
+    // no server destroy — stale rows go away when a member deletes the chat.
+    const secretChatIds = await listSecretChatKeyIds().catch(() => []);
+    await Promise.all(
+      secretChatIds.map((id) => abandonSecretChat(id).catch(() => {})),
+    );
+    await clearAllSecretChatKeys().catch(() => {});
+    await clearSecretDecryptedCache().catch(() => {});
+    await clearSecretFileBlobCache().catch(() => {});
     logout().catch(() => null);
     setUser(null);
     setMobileTab("chats");
@@ -6052,6 +6687,22 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       ) {
         closeProfileModal();
         return;
+      }
+      // In a secret chat the profile's Chat button reopens that secret chat,
+      // not the normal DM with the same user.
+      if (isSecretChatType(activeChat?.type)) {
+        const targetLower = String(targetForChat.username).toLowerCase();
+        const inActiveChat = (activeChat.members || []).some(
+          (member) => String(member?.username || "").toLowerCase() === targetLower,
+        );
+        if (inActiveChat && activeChatId) {
+          window.sessionStorage.setItem(OPEN_CHAT_ID_KEY, String(activeChatId));
+          setActiveChatId(activeChatId);
+          setActivePeer(null);
+          setMobileTab("chat");
+          closeProfileModal();
+          return;
+        }
       }
       void openOrCreateDmFromMember(targetForChat);
       return;
@@ -6601,6 +7252,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     currentUsername: user?.username,
     canCurrentUserEditGroup,
     canReplyToMessage: canSendInActiveChat,
+    isSecretChat: isActiveSecretChat,
     canEditMessage: canEditMessageFromContext,
     canDeleteMessageForEveryone,
     onReplyToMessage: handleStartReply,
@@ -7129,6 +7781,12 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         fileUploadEnabled={CHAT_PAGE_CONFIG.fileUploadEnabled}
         fileUploadInProgress={fileUploadInProgress || activeUploadProgress !== null}
         showComposer={canSendInActiveChat}
+        isSecretChat={isActiveSecretChat}
+        secretChatState={secretChatState}
+        onAcceptSecretChat={() => handleAcceptSecretChat(activeChatId)}
+        onDeleteSecretChat={() => requestDeleteChats([activeChatId])}
+        secretChatError={secretChatError}
+        acceptInFlight={acceptInFlight}
         isChannelMuted={activeChatMuted}
         onToggleChannelMute={() => toggleMuteChat(activeChat?.id)}
         headerClickable={!isActiveSavedChat}
@@ -7259,6 +7917,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             selectedChats={selectedChats}
             setConfirmDeleteOpen={setConfirmDeleteOpen}
             confirmDeleteChats={confirmDeleteChats}
+            isSecretChat={isSecretDelete}
           />
         </Suspense>
       ) : null}
@@ -7295,6 +7954,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             allowDeleteForEveryone={canDeleteMessageForEveryone(
               pendingDeleteMessage,
             )}
+            forceDeleteForEveryone={isActiveSecretChat}
             isOffline={isOffline}
             sseConnected={sseConnected}
             onClose={() => {
@@ -7436,7 +8096,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             chat={
               mentionProfileChat ||
               ((mentionProfileUser || profileModalMember)
-                ? { ...(activeChat || {}), type: "dm" }
+                ? {
+                    ...(activeChat || {}),
+                    type: isSecretChatType(activeChat?.type) ? "secret_dm" : "dm",
+                  }
                 : activeChat)
             }
             targetUser={profileTargetUser}
@@ -7479,6 +8142,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             onOpenUserContextMenu={openContextMenu}
             onEditGroup={mentionProfileChat && String(mentionProfileChat.id || "") !== String(activeChat?.id || "") ? undefined : openEditGroupFromProfile}
             onEditSelfProfile={openSelfProfileEditor}
+            onStartSecretChat={handleStartSecretChat}
+            onStartSecretChatError={profileStartSecretError}
+            keyPicture={isActiveSecretChat ? activeSecretKeys.record?.keyPicture : null}
           />
         </Suspense>
       ) : null}

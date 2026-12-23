@@ -1,4 +1,6 @@
 import rateLimit from "express-rate-limit";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { dbKnex } from "../db/knex.js";
 
 export function createUploadTools({
@@ -16,6 +18,7 @@ export function createUploadTools({
   fileUploadMaxTotalSize,
   storageEncryption,
   storageProvider,
+  fetchImpl,
 }) {
   const MESSAGE_FILE_LIMITS = {
     maxFiles: fileUploadMaxFiles,
@@ -418,6 +421,7 @@ export function createUploadTools({
                 "cmf.mime_type",
                 "cmf.storage_key",
                 "cmf.storage_driver",
+                "cmf.encryption_type",
                 "m.chat_id",
               )
               .where("cmf.stored_name", storedName),
@@ -467,6 +471,21 @@ export function createUploadTools({
                 : {}),
             });
             if (url && url !== `/api/uploads/messages/${storedName}`) {
+              // E2EE ciphertext is read via a credentialed fetch, which cannot
+              // read a cross-origin redirect from providers without
+              // Access-Control-Allow-Credentials (e.g. R2) — proxy it instead.
+              if (String(row?.encryption_type || "").toLowerCase() === "e2ee") {
+                const resp = await (fetchImpl || globalThis.fetch)(url);
+                if (!resp?.ok) return res.status(502).end();
+                res.type("application/octet-stream");
+                if (resp.body) {
+                  try {
+                    await pipeline(Readable.fromWeb(resp.body), res);
+                  } catch (_) {}
+                  return;
+                }
+                return res.send(Buffer.from(await resp.arrayBuffer()));
+              }
               return res.redirect(302, url);
             }
           } catch (_) {}

@@ -42,6 +42,7 @@ export function useAppContextMenu({
   onDeleteChats,
   isOffline: isOfflineProp = false,
   sseConnected = true,
+  isSecretChat = false,
 }) {
   const [contextMenu, setContextMenu] = useState(null);
 
@@ -134,7 +135,7 @@ export function useAppContextMenu({
                 },
               ]
             : []),
-          ...(hasText && canEditMessage?.(message) && !isCallLog
+          ...(hasText && !isSecretChat && canEditMessage?.(message) && !isCallLog
             ? [
                 {
                   id: "edit",
@@ -155,7 +156,7 @@ export function useAppContextMenu({
                 },
               ]
             : []),
-          ...(isCallLog
+          ...(isCallLog || isSecretChat
             ? []
             : [
                 {
@@ -173,7 +174,8 @@ export function useAppContextMenu({
             onSelect: () =>
               onDeleteMessage?.(message, {
                 allowDeleteForEveryone: Boolean(
-                  canDeleteMessageForEveryone?.(message),
+                  // Secret chats: delete is always for everyone (both sides).
+                  isSecretChat || canDeleteMessageForEveryone?.(message),
                 ),
               }),
           },
@@ -287,6 +289,7 @@ export function useAppContextMenu({
       canEditMessage,
       isOfflineProp,
       sseConnected,
+      isSecretChat,
     ],
   );
 

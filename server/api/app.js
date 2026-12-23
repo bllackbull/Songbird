@@ -39,6 +39,7 @@ function registerAppRoutes(app, deps) {
       chatPendingRetryIntervalMs: Number(getSetting("CHAT_PENDING_RETRY_INTERVAL")) || 4000,
       chatPendingStatusCheckIntervalMs: Number(getSetting("CHAT_PENDING_STATUS_CHECK_INTERVAL")) || 1000,
       callsEnabled: Boolean(getSetting("CALL")),
+      secretChatEnabled: Boolean(getSetting("SECRET_CHAT")),
       videoCallsEnabled: Boolean(getSetting("CALL_VIDEO")),
       screenShareEnabled: Boolean(getSetting("CALL_SCREEN_SHARE")),
       remoteChannels: {

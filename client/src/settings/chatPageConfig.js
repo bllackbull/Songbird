@@ -123,6 +123,7 @@ export const CHAT_PAGE_CONFIG = {
   callsEnabled: readEnvBool("CALL", true),
   videoCallsEnabled: readEnvBool("CALL_VIDEO", true),
   screenShareEnabled: readEnvBool("CALL_SCREEN_SHARE", true),
+  secretChatEnabled: readEnvBool("SECRET_CHAT", true),
 };
 
 // ─── Live override for admin-panel-configurable client settings ─────────────
@@ -148,6 +149,7 @@ export function setChatPageConfig({
   callsEnabled,
   videoCallsEnabled,
   screenShareEnabled,
+  secretChatEnabled,
 } = {}) {
   if (Number.isFinite(messageFetchLimit) && messageFetchLimit > 0) {
     CHAT_PAGE_CONFIG.messageFetchLimit = Math.trunc(messageFetchLimit);
@@ -202,5 +204,8 @@ export function setChatPageConfig({
   }
   if (typeof screenShareEnabled === "boolean") {
     CHAT_PAGE_CONFIG.screenShareEnabled = screenShareEnabled;
+  }
+  if (typeof secretChatEnabled === "boolean") {
+    CHAT_PAGE_CONFIG.secretChatEnabled = secretChatEnabled;
   }
 }

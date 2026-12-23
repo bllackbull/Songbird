@@ -10,6 +10,7 @@ import { normalizeSqlForPostgres } from "./lib/sqlNormalizer.js";
 import { migrations } from "./migrations/index.js";
 import { setUserColor } from "./settings/colors.js";
 import { generateUuid } from "./lib/uuidUtils.js";
+import { SECRET_CHAT_TYPE } from "./lib/chatTypes.js";
 import { storageEncryption } from "./lib/storageEncryption.js";
 import { ensureSystemSecrets, syncSecretsFromDatabase } from "./lib/secrets.js";
 
@@ -786,7 +787,7 @@ export function findDmChat(userId, otherUserId) {
   return row?.id || null;
 }
 
-export function createChat(name, type = "dm", options = {}) {
+export function createChat(name, type = "dm", options = {}, executor = run) {
   const id = generateUuid();
   const normalizedType = String(type || "dm");
   const normalizedName =
@@ -825,6 +826,10 @@ export function createChat(name, type = "dm", options = {}) {
       ? String(options.groupAvatarUrl || "").trim() || null
       : null;
   const verified = options.verified ? 1 : 0;
+  const secretState = options.secretState ? String(options.secretState) : null;
+  const secretInitiatorKey = options.secretInitiatorKey
+    ? String(options.secretInitiatorKey)
+    : null;
   const autoAddNewUsers =
     groupVisibility === "private"
       ? 0
@@ -832,7 +837,7 @@ export function createChat(name, type = "dm", options = {}) {
         ? 1
         : 0;
 
-  const res = run(
+  const res = executor(
     dbKnex("chats").insert({
       id,
       name: normalizedName,
@@ -846,6 +851,8 @@ export function createChat(name, type = "dm", options = {}) {
       group_avatar_url: groupAvatarUrl,
       verified,
       auto_add_new_users: autoAddNewUsers,
+      secret_state: secretState,
+      secret_initiator_key: secretInitiatorKey,
     }),
   );
 
@@ -855,13 +862,157 @@ export function createChat(name, type = "dm", options = {}) {
   return id;
 }
 
-export function addChatMember(chatId, userId, role = "member") {
-  return run(
+export function addChatMember(chatId, userId, role = "member", executor = run) {
+  return executor(
     dbKnex("chat_members")
       .insert({ chat_id: chatId, user_id: userId, role })
       .onConflict(["chat_id", "user_id"])
       .ignore(),
   );
+}
+
+function pendingSecretChatForPairQuery(knex, userId, otherUserId) {
+  return knex("chats as c")
+    .select("c.id")
+    .join("chat_members as m1", function () {
+      this.on("m1.chat_id", "=", "c.id").andOn(
+        "m1.user_id",
+        "=",
+        knex.raw("?", [userId]),
+      );
+    })
+    .join("chat_members as m2", function () {
+      this.on("m2.chat_id", "=", "c.id").andOn(
+        "m2.user_id",
+        "=",
+        knex.raw("?", [otherUserId]),
+      );
+    })
+    .where("c.type", SECRET_CHAT_TYPE)
+    .where("c.secret_state", "pending")
+    .orderBy("c.id", "desc")
+    .first();
+}
+
+function makeTrxRunner(trx) {
+  return (sqlOrBuilder, params = []) => {
+    const { sql, params: bindings } = extractSqlAndParams(sqlOrBuilder, params);
+    const { sql: normalizedSql, params: normalizedParams } =
+      normalizeSqlForPostgres(sql, bindings);
+    return trx.raw(normalizedSql, normalizedParams);
+  };
+}
+
+export async function createSecretChat({
+  creatorUserId,
+  targetUserId,
+  initiatorPublicKey,
+} = {}) {
+  const options = {
+    secretState: "pending",
+    secretInitiatorKey: initiatorPublicKey,
+    createdByUserId: creatorUserId,
+  };
+
+  if (isPostgresMode()) {
+    return dbKnex.transaction(async (trx) => {
+      const existing = await pendingSecretChatForPairQuery(
+        trx,
+        creatorUserId,
+        targetUserId,
+      );
+      if (existing?.id) return existing.id;
+      const runInTrx = makeTrxRunner(trx);
+      const chatId = await createChat(null, SECRET_CHAT_TYPE, options, runInTrx);
+      await addChatMember(chatId, creatorUserId, "member", runInTrx);
+      await addChatMember(chatId, targetUserId, "member", runInTrx);
+      return chatId;
+    });
+  }
+
+  const savepoint = `sp_create_secret_${Date.now()}`;
+  runWithoutSave(`SAVEPOINT ${savepoint}`);
+  try {
+    const rawExisting = getRow(
+      pendingSecretChatForPairQuery(dbKnex, creatorUserId, targetUserId),
+    );
+    const existingId =
+      rawExisting && typeof rawExisting.then === "function"
+        ? (await rawExisting)?.id
+        : rawExisting?.id;
+    if (existingId) {
+      runWithoutSave(`RELEASE ${savepoint}`);
+      return existingId;
+    }
+    const chatId = createChat(null, SECRET_CHAT_TYPE, options, runWithoutSave);
+    addChatMember(chatId, creatorUserId, "member", runWithoutSave);
+    addChatMember(chatId, targetUserId, "member", runWithoutSave);
+    runWithoutSave(`RELEASE ${savepoint}`);
+    saveDatabase();
+    return chatId;
+  } catch (error) {
+    try {
+      runWithoutSave(`ROLLBACK TO ${savepoint}`);
+      runWithoutSave(`RELEASE ${savepoint}`);
+    } catch {
+      // ignore rollback failures
+    }
+    throw error;
+  }
+}
+
+export async function acceptSecretChat(chatId, responderPublicKey) {
+  // Atomic source of truth: only a still-pending secret chat can be accepted,
+  // so concurrent/duplicate accepts cannot both succeed. Returns the affected
+  // row count (0 or 1) for callers to translate into a conflict response.
+  return run(
+    dbKnex("chats")
+      .where({
+        id: chatId,
+        type: SECRET_CHAT_TYPE,
+        secret_state: "pending",
+      })
+      .update({
+        secret_state: "active",
+        secret_responder_key: responderPublicKey || null,
+      }),
+  );
+}
+
+// One side lost its keys (e.g. logout wiped them): the chat can no longer be
+// used by either device, but its history stays until a member deletes it,
+// which removes the stale server rows via deleteChatById.
+export async function discardSecretChat(chatId) {
+  return run(
+    dbKnex("chats")
+      .where({ id: chatId, type: SECRET_CHAT_TYPE })
+      .whereIn("secret_state", ["pending", "active"])
+      .update({ secret_state: "discarded" }),
+  );
+}
+
+function toSecretChatHandshake(row) {
+  if (!row) return null;
+  return {
+    state: row.secret_state,
+    initiatorPublicKey: row.secret_initiator_key,
+    responderPublicKey: row.secret_responder_key,
+  };
+}
+
+export function getSecretChatHandshake(chatId) {
+  if (!chatId) return isPostgresMode() ? Promise.resolve(null) : null;
+
+  const row = getRow(
+    dbKnex("chats")
+      .select("secret_state", "secret_initiator_key", "secret_responder_key")
+      .where({ id: chatId, type: SECRET_CHAT_TYPE })
+      .first(),
+  );
+  if (row && typeof row.then === "function") {
+    return row.then(toSecretChatHandshake);
+  }
+  return toSecretChatHandshake(row);
 }
 
 /**
@@ -2135,10 +2286,20 @@ async function deleteUserByIdPostgres(userId) {
       .select("chat_id")
       .where({ role: "owner", user_id: userId });
 
+    // Secret chats have no owner; remove the whole pair when either side is
+    // deleted, the same way an ownerless DM is removed.
+    const secretChatRows = await trx("chat_members as m")
+      .join("chats as c", "c.id", "m.chat_id")
+      .select("m.chat_id")
+      .where("m.user_id", userId)
+      .where("c.type", SECRET_CHAT_TYPE);
+
     const ownerChatIds = Array.from(
       new Set(ownerChatRows.map((row) => row?.chat_id).filter(Boolean)),
     );
-    const chatIdsToDelete = [];
+    const chatIdsToDelete = Array.from(
+      new Set(secretChatRows.map((row) => row?.chat_id).filter(Boolean)),
+    );
     const ownershipTransfers = [];
 
     for (const chatId of ownerChatIds) {
@@ -2235,11 +2396,20 @@ function deleteUserByIdSqlite(userId) {
       .select("chat_id")
       .where({ role: "owner", user_id: userId }),
   );
+  const secretChatRows = getAll(
+    dbKnex("chat_members as m")
+      .join("chats as c", "c.id", "m.chat_id")
+      .select("m.chat_id")
+      .where("m.user_id", userId)
+      .where("c.type", SECRET_CHAT_TYPE),
+  );
   const ownerChatIds = Array.from(
     new Set(ownerChatRows.map((row) => row?.chat_id).filter(Boolean)),
   );
 
-  const chatIdsToDelete = [];
+  const chatIdsToDelete = Array.from(
+    new Set(secretChatRows.map((row) => row?.chat_id).filter(Boolean)),
+  );
   const ownershipTransfers = [];
 
   ownerChatIds.forEach((chatId) => {
@@ -2380,6 +2550,9 @@ export function listChatsForUser(userId) {
       "c.created_by_user_id",
       "c.created_at",
       "c.verified",
+      "c.secret_state",
+      "c.secret_initiator_key",
+      "c.secret_responder_key",
       dbKnex.raw("COALESCE(mu.muted, 0) AS muted"),
     )
     .join("chat_members as m", "m.chat_id", "c.id")
@@ -2464,6 +2637,9 @@ export function listChatsForUser(userId) {
       "mc.group_avatar_url",
       "mc.created_by_user_id",
       "mc.verified",
+      "mc.secret_state",
+      "mc.secret_initiator_key",
+      "mc.secret_responder_key",
       "mc.muted",
       dbKnex.raw("COALESCE(rcs.enabled, 0) AS remote_channel_enabled"),
       "last_vm.id as last_message_id",
@@ -2570,12 +2746,17 @@ export function createMessage(
   replyToMessageId = null,
   expiresAt = null,
   clientRequestId = null,
-  { allowPlaintextSystemMessage = false } = {},
+  {
+    allowPlaintextSystemMessage = false,
+    skipStorageEncryption = false,
+  } = {},
 ) {
   const id = generateUuid();
-  const storedBody = storageEncryption.encryptText(body, {
-    allowPlaintextSystemMessage,
-  });
+  const storedBody = skipStorageEncryption
+    ? body
+    : storageEncryption.encryptText(body, {
+        allowPlaintextSystemMessage,
+      });
   // Set created_at explicitly instead of relying on the DB column default:
   // SQLite evaluates DEFAULT (datetime('now')) correctly, but Postgres
   // tables provisioned from the SQLite schema can carry the literal string

@@ -10,6 +10,7 @@ import {
   Mic,
   Minus,
   Bookmark,
+  Lock,
   Megaphone,
   Phone,
   Users,
@@ -21,6 +22,10 @@ import { hasPersian } from "../../../utils/fontUtils.js";
 import { getAvatarInitials } from "../../../utils/avatarInitials.js";
 import { renderMarkdownInlinePlain } from "../../../utils/markdown.js";
 import { summarizeFiles } from "../../../utils/messagePreview.js";
+import {
+  isSecretChatType,
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+} from "../../../utils/secretChatMessages.js";
 import {
   getCallLogLabel,
   parseCallLogBody,
@@ -90,7 +95,15 @@ export default function ChatsListPanel({
       ? conv.last_message_files
       : [];
     const body = normalizePreviewText(conv.last_message).trim();
+    // Secret chats: neither the wire envelope nor local plaintext may leak
+    // into the sidebar — always show the placeholder.
     if (!files.length) {
+      if (isSecretChatType(conv.type)) {
+        return {
+          icon: null,
+          text: body ? SECRET_CHAT_PREVIEW_PLACEHOLDER : "",
+        };
+      }
       const callLog = parseCallLogBody(body);
       if (callLog) {
         const own = isMessageAuthoredByUser(
@@ -533,17 +546,18 @@ export default function ChatsListPanel({
       ) : !showSearchMode && sidebarChats.length ? (
         sidebarChats.map((conv, index) => {
           const members = conv.members || [];
-          const other =
-            conv.type === "dm"
-              ? members.find(
-                  (member) =>
-                    String(member?.username || "").toLowerCase() !==
-                    String(user?.username || "").toLowerCase(),
-                )
-              : null;
-          const isDeletedDm = conv.type === "dm" && !other;
+          const isSecretChat = isSecretChatType(conv.type);
+          const isDmType = conv.type === "dm" || isSecretChat;
+          const other = isDmType
+            ? members.find(
+                (member) =>
+                  String(member?.username || "").toLowerCase() !==
+                  String(user?.username || "").toLowerCase(),
+              )
+            : null;
+          const isDeletedDm = isDmType && !other;
           const showOnlineBadge =
-            conv.type === "dm" &&
+            isDmType &&
             !isDeletedDm &&
             String(other?.status || "").toLowerCase() === "online";
           const isChannel = conv.type === "channel";
@@ -557,7 +571,7 @@ export default function ChatsListPanel({
                 String(member?.role || "").toLowerCase() === "owner",
             );
           const name =
-            conv.type === "dm"
+            isDmType
               ? other?.nickname ||
                 other?.username ||
                 (isDeletedDm ? "Deleted account" : "Direct message")
@@ -640,6 +654,12 @@ export default function ChatsListPanel({
                       />
                     ) : isGroup ? (
                       <Users size={16} className="shrink-0 text-emerald-500" />
+                    ) : isSecretChat ? (
+                      <Lock
+                        size={16}
+                        className="shrink-0 text-emerald-500"
+                        aria-label="Secret chat"
+                      />
                     ) : null}
                     <Tooltip label={name} asChild>
                       <span
@@ -649,13 +669,13 @@ export default function ChatsListPanel({
                         {name}
                       </span>
                     </Tooltip>
-                    {conv.type === "dm" && !isDeletedDm && other && Boolean(other.user_verified) ? (
+                    {isDmType && !isDeletedDm && other && Boolean(other.user_verified) ? (
                       <VerifiedBadge size={16} />
                     ) : null}
-                    {conv.type === "dm" && !isDeletedDm && other ? (
+                    {isDmType && !isDeletedDm && other ? (
                       <UserRoleBadge role={other.user_role} size={16} />
                     ) : null}
-                    {conv.type !== "dm" && Boolean(conv.verified) ? (
+                    {!isDmType && Boolean(conv.verified) ? (
                       <VerifiedBadge size={16} />
                     ) : null}
                     {conv._muted ? (

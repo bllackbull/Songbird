@@ -45,6 +45,25 @@ describe("setChatPageConfig — fileUploadEnabled", () => {
   });
 });
 
+describe("setChatPageConfig — secretChatEnabled", () => {
+  test("applies false from server response", () => {
+    setChatPageConfig({ secretChatEnabled: false });
+    expect(CHAT_PAGE_CONFIG.secretChatEnabled).toBe(false);
+  });
+
+  test("applies true from server response", () => {
+    CHAT_PAGE_CONFIG.secretChatEnabled = false;
+    setChatPageConfig({ secretChatEnabled: true });
+    expect(CHAT_PAGE_CONFIG.secretChatEnabled).toBe(true);
+  });
+
+  test("ignores non-boolean values", () => {
+    const before = CHAT_PAGE_CONFIG.secretChatEnabled;
+    setChatPageConfig({ secretChatEnabled: "false" });
+    expect(CHAT_PAGE_CONFIG.secretChatEnabled).toBe(before);
+  });
+});
+
 describe("setChatPageConfig — fileUploadMaxFiles", () => {
   test("applies a custom value from server response", () => {
     setChatPageConfig({ fileUploadMaxFiles: 3 });

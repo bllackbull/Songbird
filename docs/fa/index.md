@@ -45,6 +45,10 @@ features:
     title: تماس صوتی و تصویری
     details: تماس‌های صوتی و تصویری نظیر‌به‌نظیر با استفاده از WebRTC و سیگنالینگ کم‌تاخیر.
     link: /fa/Voice-Video-Calls
+  - icon: 🔐
+    title: چت‌های محرمانه
+    details: چت‌های دو‌نفره رمزنگاری‌شده سرتاسری (E2EE) با Web Crypto مرورگر، چرخش کلید دوره‌ای و تایید کلید.
+    link: /fa/Secret-Chats
   - icon: 🩺
     title: عیب‌یابی
     details: مشکلات DNS، شبکه، push و نصب را با راهنماهای کاربردی تشخیص دهید.
