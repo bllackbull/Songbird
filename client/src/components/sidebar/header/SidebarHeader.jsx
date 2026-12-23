@@ -4,6 +4,7 @@ import {
   Bell,
   Chat,
   Close,
+  Heart,
   LoaderCircle,
   Megaphone,
   Mic,
@@ -58,6 +59,7 @@ export default function SidebarHeader({
   statusTextClass,
   onNavigateChats,
   onNavigateSettings,
+  onOpenAbout,
   onNavigateCalls,
   handleLogout,
   onOpenOwnProfile,
@@ -92,6 +94,46 @@ export default function SidebarHeader({
 
   const showInsecureBanner = Boolean(
     isChatsTab && insecureConnection && !hideInsecureBanner && !isLocalhost,
+  );
+
+  // Snoozed for 4 days after click/dismiss so it does not nag. On first
+  // ever visit the timestamp is seeded as if dismissed, so the bar only
+  // shows 4 days after first opening the app.
+  const SUPPORT_SNOOZE_MS = 4 * 24 * 60 * 60 * 1000;
+  const [hideSupportBanner, setHideSupportBanner] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const dismissedAt = Number(
+        window.localStorage.getItem("songbird-support-dismissed-at"),
+      );
+      if (!Number.isFinite(dismissedAt) || dismissedAt <= 0) {
+        window.localStorage.setItem(
+          "songbird-support-dismissed-at",
+          String(Date.now()),
+        );
+        return true;
+      }
+      return Date.now() - dismissedAt < SUPPORT_SNOOZE_MS;
+    } catch {
+      return false;
+    }
+  });
+  const snoozeSupportBanner = () => {
+    try {
+      window.localStorage.setItem(
+        "songbird-support-dismissed-at",
+        String(Date.now()),
+      );
+    } catch {
+      // storage unavailable: still hide for this session
+    }
+    setHideSupportBanner(true);
+  };
+  const showSupportBanner = Boolean(
+    isChatsTab &&
+      !hideSupportBanner &&
+      !permissionsPrompt?.show &&
+      !showInsecureBanner,
   );
 
   useEffect(() => {
@@ -421,6 +463,31 @@ export default function SidebarHeader({
                   </button>
                 </>
               ) : null}
+            </div>
+          ) : null}
+          {showSupportBanner ? (
+            <div className="mt-3 flex items-center justify-between gap-2 overflow-hidden rounded-2xl border border-pink-200/80 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(253,242,248,0.98)_56%,rgba(252,231,243,0.96))] px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-pink-300 focus-within:ring-2 focus-within:ring-pink-300/60 dark:border-pink-400/25 dark:bg-[linear-gradient(135deg,#17121a,#2a1626_58%,#3d1a33)] dark:text-pink-100">
+              <button
+                type="button"
+                onClick={() => {
+                  snoozeSupportBanner();
+                  (onOpenAbout || onNavigateSettings)?.();
+                }}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <Heart className="h-4 w-4 shrink-0 text-[#EA4AAA] icon-anim-beat" />
+                <span className="truncate whitespace-nowrap">
+                  Support the project
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={snoozeSupportBanner}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-pink-300/80 bg-white/80 text-pink-600 transition hover:border-pink-300 hover:bg-pink-100 dark:border-pink-400/40 dark:bg-slate-900/80 dark:text-pink-200 dark:hover:bg-pink-500/10"
+                aria-label="Dismiss support banner"
+              >
+                <Close size={14} className="icon-anim-pop" />
+              </button>
             </div>
           ) : null}
           {showInsecureBanner ? (

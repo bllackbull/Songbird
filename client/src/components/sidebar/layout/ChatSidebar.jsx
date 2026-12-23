@@ -179,6 +179,11 @@ export default function ChatSidebar({
     setSettingsPanel?.(null);
   };
 
+  const handleOpenAbout = () => {
+    setMobileTab?.("settings");
+    setSettingsPanel?.("about");
+  };
+
   const handleNavigateCalls = () => {
     setMobileTab?.("calls");
     setSettingsPanel?.(null);
@@ -246,6 +251,7 @@ export default function ChatSidebar({
           statusTextClass={statusTextClass}
           onNavigateChats={handleNavigateChats}
           onNavigateSettings={handleNavigateSettings}
+          onOpenAbout={handleOpenAbout}
           onNavigateCalls={handleNavigateCalls}
           handleLogout={handleLogout}
           onOpenOwnProfile={onOpenOwnProfile}
