@@ -697,6 +697,14 @@ describe("CallScreen controls layout", () => {
       expect(el.parentElement.className).toContain("left-6");
       expect(el.querySelector("svg")).not.toBeNull();
       expect(el.textContent.trim()).toBe("");
+      // The full-width emoji/Secure strip at the top must be click-through
+      // (only the badge itself re-enables events) or it swallows clicks
+      // meant for the back button underneath it.
+      const badgeZone = page
+        .getByText("Secure")
+        .element()
+        .closest("div.absolute");
+      expect(badgeZone.className).toContain("pointer-events-none");
     });
 
     test("Back button is not shown during ringing state", async () => {
@@ -713,7 +721,7 @@ describe("CallScreen controls layout", () => {
         .not.toBeInTheDocument();
     });
 
-    test("clicking Back button slides the call screen out and renders floating box in top right corner by default", async () => {
+    test("clicking Back button renders floating box in top right corner by default", async () => {
       render(
         <CallScreen
           {...makeProps({
@@ -726,12 +734,7 @@ describe("CallScreen controls layout", () => {
       await expect.element(page.getByRole("dialog")).toBeInTheDocument();
       await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
 
-      // Slides out to the right (like closing a chat on mobile) before minimizing
-      expect(page.getByRole("dialog").element().className).toContain(
-        "sb-call-slide-out",
-      );
-
-      // Fullscreen dialog is gone
+      // Fullscreen dialog is gone (PiP box animates into the corner)
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       // Floating box is in the document with top-right positioning and smooth entrance animation

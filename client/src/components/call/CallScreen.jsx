@@ -109,8 +109,6 @@ export const CallScreen = memo(function CallScreen({
 }) {
   const [internalMinimized, setInternalMinimized] = useState(false);
   const [showEmojiInfo, setShowEmojiInfo] = useState(false);
-  const [isSlidingOut, setIsSlidingOut] = useState(false);
-  const slideOutTimerRef = useRef(null);
   const minimized =
     controlledMinimized !== undefined ? controlledMinimized : internalMinimized;
   const setMinimized = useCallback(
@@ -477,25 +475,15 @@ export const CallScreen = memo(function CallScreen({
     ? "opacity-40 cursor-not-allowed"
     : "cursor-pointer";
 
-  // Back button: slide the call screen out to the right (like closing a
-  // chat on mobile), then shrink to the floating PiP box.
-  useEffect(
-    () => () => {
-      if (slideOutTimerRef.current) clearTimeout(slideOutTimerRef.current);
-    },
-    [],
-  );
+  // Back button: minimize immediately; the PiP box's sb-pip-enter
+  // animation shrinks it from fullscreen size into the corner.
   const handleBack = () => {
-    if (isEnding || isSlidingOut) return;
+    if (isEnding) return;
     setShowEmojiInfo(false);
-    setIsSlidingOut(true);
-    slideOutTimerRef.current = setTimeout(() => {
-      setRestoredFromPip(false);
-      setPipOriginStyle(undefined);
-      setPosition(null);
-      setMinimized(true);
-      setIsSlidingOut(false);
-    }, 300);
+    setRestoredFromPip(false);
+    setPipOriginStyle(undefined);
+    setPosition(null);
+    setMinimized(true);
   };
 
   const endButton = (
@@ -661,9 +649,7 @@ export const CallScreen = memo(function CallScreen({
               : "md:aspect-square md:h-auto md:w-[400px] md:rounded-3xl md:shadow-xl"
           } ${
             restoredFromPip ? "sb-call-modal-enter" : ""
-          } ${isCallClosing ? "sb-call-exit" : ""} ${
-            isSlidingOut ? "sb-call-slide-out" : ""
-          }`}
+          } ${isCallClosing ? "sb-call-exit" : ""}`}
           style={restoredFromPip ? pipOriginStyle : undefined}
         >
         {isConnected && !remoteOn ? (
@@ -674,9 +660,9 @@ export const CallScreen = memo(function CallScreen({
         ) : null}
 
         {/* E2EE verification emojis - very top; click for details */}
-        <div className="absolute inset-x-0 top-0 z-30 flex justify-center pt-4">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center pt-4">
           {fingerprintEmojis.length ? (
-            <div className="relative">
+            <div className="pointer-events-auto relative">
               <button
                 type="button"
                 onClick={() => setShowEmojiInfo((v) => !v)}
@@ -700,7 +686,7 @@ export const CallScreen = memo(function CallScreen({
               ) : null}
             </div>
           ) : (
-            <Tooltip label="Peer-to-peer encrypted">
+            <Tooltip label="Peer-to-peer encrypted" className="pointer-events-auto">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
                 <Lock size={12} />
                 Secure

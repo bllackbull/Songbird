@@ -978,26 +978,12 @@ label:hover .sb-dash-br {
   animation: sb-call-exit-backdrop 250ms ease-in forwards;
 }
 
-@keyframes sb-call-slide-out {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-.sb-call-slide-out {
-  animation: sb-call-slide-out 300ms ease-out both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sb-pip-enter,
   .sb-call-modal-enter,
   .sb-backdrop-enter,
   .sb-call-exit,
-  .sb-call-exit-backdrop,
-  .sb-call-slide-out {
+  .sb-call-exit-backdrop {
     animation: none;
   }
 }
