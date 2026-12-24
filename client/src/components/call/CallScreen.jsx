@@ -709,7 +709,7 @@ export const CallScreen = memo(function CallScreen({
             </Tooltip>
           </div>
         ) : (
-        <div className="relative z-20 flex shrink-0 flex-col items-center pt-14">
+        <div className="relative z-20 flex flex-1 flex-col items-center justify-center px-6 md:flex-none md:justify-start md:pt-14">
           <Avatar
             src={callPeer?.avatar || ""}
             alt={peerName}
@@ -878,7 +878,11 @@ export const CallScreen = memo(function CallScreen({
       {/* Controls */}
       <div
         className={`relative z-20 flex shrink-0 flex-col items-center gap-6 ${
-          callState === "connected" ? "pb-8 pt-6" : "pb-48 md:pb-12"
+          callState === "connected"
+            ? "pb-8 pt-6"
+            : callState === "ringing"
+              ? "pb-8 md:pb-12"
+              : "pb-48 md:pb-12"
         }`}
       >
         {/* Incoming call: accept + reject with wide gap */}

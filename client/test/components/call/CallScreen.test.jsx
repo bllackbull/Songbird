@@ -82,6 +82,31 @@ describe("CallScreen controls layout", () => {
       expect(buttonLabels()).toEqual(["Accept call", "Reject call"]);
     });
 
+    test("identity block is vertically centered on mobile and buttons share the connected call's bottom row", async () => {
+      render(<CallScreen {...makeProps()} />);
+      await expect
+        .element(page.getByRole("button", { name: "Accept call" }))
+        .toBeInTheDocument();
+
+      // Identity column fills the available height and centers its content
+      // on mobile (desktop restores the top placement via md: classes).
+      const heading = page.getByRole("heading", { name: "Alice" }).element();
+      let node = heading;
+      while (node && !node.className.includes("flex-1")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
+      expect(node.className).toContain("md:justify-start");
+
+      // Controls sit at pb-8 on mobile — the same bottom distance as the
+      // connected End call button (desktop keeps md:pb-12).
+      const controls = page
+        .getByRole("button", { name: "Accept call" })
+        .element().parentElement.parentElement;
+      expect(controls.className).toContain("pb-8");
+      expect(controls.className).toContain("md:pb-12");
+      expect(controls.className).not.toContain("pb-48");
+    });
+
     test("accept and reject fire their handlers", async () => {
       const props = makeProps();
       render(<CallScreen {...props} />);
