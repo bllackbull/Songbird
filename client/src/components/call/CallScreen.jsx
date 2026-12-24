@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Chat,
+  ArrowLeft,
   Mic,
   Video,
   Phone,
@@ -109,6 +109,8 @@ export const CallScreen = memo(function CallScreen({
 }) {
   const [internalMinimized, setInternalMinimized] = useState(false);
   const [showEmojiInfo, setShowEmojiInfo] = useState(false);
+  const [isSlidingOut, setIsSlidingOut] = useState(false);
+  const slideOutTimerRef = useRef(null);
   const minimized =
     controlledMinimized !== undefined ? controlledMinimized : internalMinimized;
   const setMinimized = useCallback(
@@ -475,6 +477,27 @@ export const CallScreen = memo(function CallScreen({
     ? "opacity-40 cursor-not-allowed"
     : "cursor-pointer";
 
+  // Back button: slide the call screen out to the right (like closing a
+  // chat on mobile), then shrink to the floating PiP box.
+  useEffect(
+    () => () => {
+      if (slideOutTimerRef.current) clearTimeout(slideOutTimerRef.current);
+    },
+    [],
+  );
+  const handleBack = () => {
+    if (isEnding || isSlidingOut) return;
+    setShowEmojiInfo(false);
+    setIsSlidingOut(true);
+    slideOutTimerRef.current = setTimeout(() => {
+      setRestoredFromPip(false);
+      setPipOriginStyle(undefined);
+      setPosition(null);
+      setMinimized(true);
+      setIsSlidingOut(false);
+    }, 300);
+  };
+
   const endButton = (
     <button
       type="button"
@@ -638,7 +661,9 @@ export const CallScreen = memo(function CallScreen({
               : "md:aspect-square md:h-auto md:w-[400px] md:rounded-3xl md:shadow-xl"
           } ${
             restoredFromPip ? "sb-call-modal-enter" : ""
-          } ${isCallClosing ? "sb-call-exit" : ""}`}
+          } ${isCallClosing ? "sb-call-exit" : ""} ${
+            isSlidingOut ? "sb-call-slide-out" : ""
+          }`}
           style={restoredFromPip ? pipOriginStyle : undefined}
         >
         {isConnected && !remoteOn ? (
@@ -686,53 +711,47 @@ export const CallScreen = memo(function CallScreen({
 
         {/* Top section - peer info */}
         {callState === "connected" ? (
-          <div className="relative z-20 flex w-full shrink-0 items-center justify-between px-10 sm:px-14 pb-6 pt-14">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Avatar
-                src={callPeer?.avatar || ""}
-                alt={peerName}
-                name={peerName}
-                color={peerColor}
-                initials={peerInitials}
-                className="h-14 w-14 shrink-0 text-lg shadow-xl"
-              />
-              <div className="flex min-w-0 flex-col">
-                <div className="flex min-w-0 items-center gap-0.5">
-                  <h2
-                    className={`truncate text-lg font-semibold text-white ${
-                      hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
-                    }`}
-                    dir="auto"
-                  >
-                    {peerName}
-                  </h2>
-                  {Boolean(peerVerified) && <VerifiedBadge size={16} />}
-                  <UserRoleBadge role={peerRole} size={16} />
-                </div>
-                <p
-                  className={`mt-0.5 flex items-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
-                >
-                  {isEnding ? null : <SignalIndicator quality={callQuality} />}
-                  {stateLabel}
-                </p>
-              </div>
-            </div>
-            <Tooltip label="Back to chats">
+          <div className="relative z-20 flex w-full shrink-0 flex-col items-center px-6 pb-6 pt-16">
+            <Tooltip
+              label="Back to chats"
+              className="absolute left-6 top-[18px] z-30"
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setRestoredFromPip(false);
-                  setPipOriginStyle(undefined);
-                  setPosition(null);
-                  setMinimized(true);
-                }}
+                onClick={handleBack}
                 disabled={isEnding}
-                className={`ml-3 flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-transparent text-white/90 transition hover:bg-white/10 hover:text-white ${controlState}`}
-                aria-label="Chat"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-emerald-500/30 bg-slate-950/80 text-emerald-200 transition hover:border-emerald-300 hover:shadow-md ${controlState}`}
+                aria-label="Back to chats"
               >
-                <Chat size={26} />
+                <ArrowLeft size={18} />
               </button>
             </Tooltip>
+            <Avatar
+              src={callPeer?.avatar || ""}
+              alt={peerName}
+              name={peerName}
+              color={peerColor}
+              initials={peerInitials}
+              className="h-24 w-24 text-2xl shadow-xl"
+            />
+            <div className="mt-4 flex max-w-[20rem] items-center justify-center gap-0.5 px-4 min-w-0">
+              <h2
+                className={`max-w-[20rem] truncate text-xl font-semibold text-white ${
+                  hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
+                }`}
+                dir="auto"
+              >
+                {peerName}
+              </h2>
+              {Boolean(peerVerified) && <VerifiedBadge size={18} />}
+              <UserRoleBadge role={peerRole} size={18} />
+            </div>
+            <p
+              className={`mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
+            >
+              {isEnding ? null : <SignalIndicator quality={callQuality} />}
+              {stateLabel}
+            </p>
           </div>
         ) : (
         <div className="relative z-20 flex shrink-0 flex-col items-center pt-14">

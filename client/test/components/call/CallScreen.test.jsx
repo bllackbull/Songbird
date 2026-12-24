@@ -104,7 +104,7 @@ describe("CallScreen controls layout", () => {
         .toBeInTheDocument();
 
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera off",
         "Share screen",
@@ -158,7 +158,7 @@ describe("CallScreen controls layout", () => {
 
       // Camera starts off in voice calls, but the toggle is still shown
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera on",
         "Share screen",
@@ -215,7 +215,7 @@ describe("CallScreen controls layout", () => {
           .toBeInTheDocument();
 
         expect(buttonLabels()).toEqual([
-          "Chat",
+          "Back to chats",
           "Turn speaker off",
           "Turn camera off",
           "Share screen",
@@ -278,7 +278,7 @@ describe("CallScreen controls layout", () => {
         "text-red-400",
       );
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera off",
         "Share screen",
@@ -473,7 +473,7 @@ describe("CallScreen controls layout", () => {
       remote.dispatchEvent(new Event("loadedmetadata"));
 
       // Minimize into the floating box and check it follows the remote ratio
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
       const styleRatio = (el) => {
@@ -533,11 +533,9 @@ describe("CallScreen controls layout", () => {
       const name = page.getByText("Alice");
       await expect.element(name).toBeInTheDocument();
       const bar = name.element().closest("div.relative.z-20");
-      // The bar must keep its ORIGINAL total height (pt-14 + pb-6 == the old
-      // pt-20) so the flex-1 video stage below does not expand upward when the
-      // avatar content moves up - otherwise the camera box would travel up
-      // with it and the two would still nearly overlap.
-      expect(bar.className).toContain("pt-14");
+      // Centered peer header: pt-16 clears the top emoji/back-button row,
+      // pb-6 keeps the spacing above the flex-1 video stage below it.
+      expect(bar.className).toContain("pt-16");
       expect(bar.className).toContain("pb-6");
       expect(bar.className).not.toContain("pt-20");
     });
@@ -640,44 +638,74 @@ describe("CallScreen controls layout", () => {
     });
   });
 
-  describe("Chat button and floating PiP mode", () => {
-    test("Chat button is shown on connected call as icon-only secondary button with h-16 w-16 size", async () => {
+  describe("Connected call peer header layout", () => {
+    test("avatar is large and centered, name under it, status line under the name", async () => {
+      render(
+        <CallScreen
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callDuration: 0,
+            callPeer: { username: "bob", nickname: "Bob" },
+          })}
+        />,
+      );
+      const heading = page.getByRole("heading", { name: "Bob" });
+      await expect.element(heading).toBeInTheDocument();
+      // Name + status share the centered column under the avatar.
+      const nameRow = heading.element().parentElement;
+      expect(nameRow.className).toContain("justify-center");
+      const column = nameRow.parentElement;
+      expect(column.className).toContain("flex-col");
+      expect(column.className).toContain("items-center");
+      // The large centered avatar sits in the column above the name.
+      const avatarEl = [...column.children].find((el) =>
+        el.className.includes("h-24"),
+      );
+      expect(avatarEl).toBeTruthy();
+      expect(avatarEl.className).toContain("h-24");
+      expect(avatarEl.className).toContain("w-24");
+      // Status/timer line is the next sibling under the name.
+      expect(column.textContent).toContain("00:00");
+    });
+  });
+
+  describe("Back button and floating PiP mode", () => {
+    test("Back button mirrors the chat window back button: top-left bordered circle at phone size", async () => {
       render(
         <CallScreen
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      const chatBtn = page.getByRole("button", { name: "Chat" });
-      await expect.element(chatBtn).toBeInTheDocument();
-      const el = chatBtn.element();
-      expect(el.className).toContain("h-16");
-      expect(el.className).toContain("w-16");
-      expect(el.className).toContain("bg-transparent");
-      expect(el.className).not.toContain("border");
+      const backBtn = page.getByRole("button", { name: "Back to chats" });
+      await expect.element(backBtn).toBeInTheDocument();
+      const el = backBtn.element();
+      expect(el.className).toContain("h-9");
+      expect(el.className).toContain("w-9");
+      expect(el.className).toContain("rounded-full");
+      expect(el.className).toContain("border");
+      // Absolute positioning lives on the Tooltip wrapper around the button.
+      expect(el.parentElement.className).toContain("absolute");
+      expect(el.parentElement.className).toContain("left-6");
+      expect(el.querySelector("svg")).not.toBeNull();
       expect(el.textContent.trim()).toBe("");
-      // Check that it's in the target user bar on the right side with increased side gap
-      const bar = el.closest("div.relative.z-20");
-      expect(bar).not.toBeNull();
-      expect(bar.className).toContain("justify-between");
-      expect(bar.className).toContain("px-10");
-      expect(bar.className).toContain("sm:px-14");
     });
 
-    test("Chat button is not shown during ringing state", async () => {
+    test("Back button is not shown during ringing state", async () => {
       render(<CallScreen {...makeProps({ callState: "ringing" })} />);
       await expect
-        .element(page.getByRole("button", { name: "Chat" }))
+        .element(page.getByRole("button", { name: "Back to chats" }))
         .not.toBeInTheDocument();
     });
 
-    test("Chat button is not shown during calling state", async () => {
+    test("Back button is not shown during calling state", async () => {
       render(<CallScreen {...makeProps({ callState: "calling" })} />);
       await expect
-        .element(page.getByRole("button", { name: "Chat" }))
+        .element(page.getByRole("button", { name: "Back to chats" }))
         .not.toBeInTheDocument();
     });
 
-    test("clicking Chat button exits fullscreen and renders floating box in top right corner by default", async () => {
+    test("clicking Back button slides the call screen out and renders floating box in top right corner by default", async () => {
       render(
         <CallScreen
           {...makeProps({
@@ -688,7 +716,12 @@ describe("CallScreen controls layout", () => {
         />,
       );
       await expect.element(page.getByRole("dialog")).toBeInTheDocument();
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
+
+      // Slides out to the right (like closing a chat on mobile) before minimizing
+      expect(page.getByRole("dialog").element().className).toContain(
+        "sb-call-slide-out",
+      );
 
       // Fullscreen dialog is gone
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -718,7 +751,7 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
 
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
@@ -738,7 +771,7 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       const box = page.getByTestId("floating-call-box");
@@ -759,7 +792,7 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
 
@@ -783,8 +816,9 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       const boxEl = box.element();
 
       // Drag towards upper-left
@@ -805,7 +839,7 @@ describe("CallScreen controls layout", () => {
       );
       await expect.poll(() => document.body.style.overflow).toBe("hidden");
 
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       await expect.poll(() => document.body.style.overflow).toBe("");
 
       await userEvent.click(page.getByTestId("floating-call-box"));
@@ -842,7 +876,7 @@ describe("CallScreen controls layout", () => {
       );
       await expect.element(page.getByRole("dialog")).toBeInTheDocument();
       const dialog = page.getByRole("dialog").element();
-      const avatarEl = dialog.querySelector(".rounded-full");
+      const avatarEl = dialog.querySelector(".h-24");
       expect(avatarEl.style.backgroundColor).toBe("rgb(139, 92, 246)");
     });
 
@@ -856,8 +890,9 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       const avatarEl = box.element().querySelector(".rounded-full");
       expect(avatarEl.style.backgroundColor).toBe("rgb(239, 68, 68)");
     });
@@ -917,8 +952,9 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       expect(box.element().querySelector('[aria-label="Verified"]')).not.toBeNull();
       expect(box.element().querySelector('[aria-label="Server Owner"]')).not.toBeNull();
     });
