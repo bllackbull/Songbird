@@ -9,7 +9,6 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
-  Lock,
   Maximize,
   Minimize,
   ScreenShare,
@@ -685,14 +684,7 @@ export const CallScreen = memo(function CallScreen({
                 </div>
               ) : null}
             </div>
-          ) : (
-            <Tooltip label="Peer-to-peer encrypted" className="pointer-events-auto">
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
-                <Lock size={12} />
-                Secure
-              </span>
-            </Tooltip>
-          )}
+          ) : null}
         </div>
 
         {/* Top section - peer info */}

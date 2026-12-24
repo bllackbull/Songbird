@@ -489,7 +489,7 @@ describe("CallScreen controls layout", () => {
     });
   });
 
-  describe("Secure badge tooltip stacking", () => {
+  describe("Emoji badge popover stacking", () => {
     // Tailwind is not loaded in browser tests, so declare the utilities the
     // stacking assertion depends on: the call screen overlay's and the
     // tooltip pill's (bracketed class names are CSS-escaped in selectors).
@@ -508,20 +508,20 @@ describe("CallScreen controls layout", () => {
     });
     afterAll(() => styleEl.remove());
 
-    test("Secure badge tooltip stacks above the call screen overlay", async () => {
+    test("no Secure label on ringing or connected screens; emojis appear once the fingerprint exists", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "ringing",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
         />,
       );
-      await page.getByText("Secure").hover();
-      await expect.element(page.getByRole("tooltip")).toBeInTheDocument();
-
-      const tooltip = page.getByRole("tooltip").element();
-      const overlay = document.querySelector('[class*="z-[9999]"]');
-      const tooltipZ = Number(getComputedStyle(tooltip).zIndex);
-      const overlayZ = Number(getComputedStyle(overlay).zIndex);
-      expect(tooltipZ).toBeGreaterThan(overlayZ);
+      await expect
+        .element(page.getByRole("button", { name: "Accept call" }))
+        .toBeInTheDocument();
+      expect(page.getByText("Secure", { exact: true }).query()).toBeNull();
     });
 
     test("connected header is a 136px spacer so the video stage keeps its original size", async () => {
@@ -547,10 +547,14 @@ describe("CallScreen controls layout", () => {
       expect(node.className).toContain("justify-center");
     });
 
-    test("Secure badge zone outstacks the peer-info bar for hit-testing", async () => {
+    test("Emoji badge zone outstacks the peer-info bar for hit-testing", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
         />,
       );
       const name = page.getByText("Alice");
@@ -559,7 +563,7 @@ describe("CallScreen controls layout", () => {
       // The badge hovering zone must sit strictly above the peer-info
       // overlay (now a centered block inside the stage) for hit-testing.
       const badgeZone = page
-        .getByText("Secure")
+        .getByRole("button", { name: "Verify end-to-end encryption" })
         .element()
         .closest("div.absolute");
       const bar = name.element().closest(".inset-0");
@@ -682,7 +686,11 @@ describe("CallScreen controls layout", () => {
     test("Back button keeps phone size/placement with the old chat button look", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
         />,
       );
       const backBtn = page.getByRole("button", { name: "Back to chats" });
@@ -702,7 +710,7 @@ describe("CallScreen controls layout", () => {
       // (only the badge itself re-enables events) or it swallows clicks
       // meant for the back button underneath it.
       const badgeZone = page
-        .getByText("Secure")
+        .getByRole("button", { name: "Verify end-to-end encryption" })
         .element()
         .closest("div.absolute");
       expect(badgeZone.className).toContain("pointer-events-none");
