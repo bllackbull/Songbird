@@ -190,7 +190,12 @@ export function createCallManager(deps) {
       : call.callerUsername;
   }
 
-  async function startCall({ user, chatId, type = "voice" }) {
+  async function startCall({
+    user,
+    chatId,
+    type = "voice",
+    e2eeCommitment = null,
+  }) {
     if (!user?.username) {
       return { status: 401, error: "Not authenticated" };
     }
@@ -256,6 +261,11 @@ export function createCallManager(deps) {
       type: type === "video" ? "video" : "voice",
       startedAt: Date.now(),
       status: "ringing",
+      // Opaque to the server: SHA256 hex of the caller's ephemeral public key.
+      e2eeCommitment:
+        typeof e2eeCommitment === "string" && /^[0-9a-f]{64}$/.test(e2eeCommitment)
+          ? e2eeCommitment
+          : null,
     };
 
     activeCalls.set(key, call);
@@ -265,6 +275,7 @@ export function createCallManager(deps) {
         type: "call:incoming",
         chatId: normalizedChatId,
         callType: call.type,
+        ...(call.e2eeCommitment ? { e2eeCommitment: call.e2eeCommitment } : {}),
         caller: {
           id: user.id,
           username: user.username,
@@ -308,6 +319,7 @@ export function createCallManager(deps) {
         type: "call:incoming",
         chatId: call.chatId,
         callType: call.type,
+        ...(call.e2eeCommitment ? { e2eeCommitment: call.e2eeCommitment } : {}),
         caller: {
           id: call.callerId,
           username: call.callerUsername,
@@ -322,7 +334,7 @@ export function createCallManager(deps) {
     return null;
   }
 
-  async function acceptCall({ user, chatId }) {
+  async function acceptCall({ user, chatId, e2eePublicKey = null }) {
     if (!user?.username) {
       return { status: 401, error: "Not authenticated" };
     }
@@ -366,6 +378,10 @@ export function createCallManager(deps) {
       emitToUser(call.callerUsername, {
         type: "call:accepted",
         chatId: call.chatId,
+        // Opaque SPKI public key of the callee's per-call ephemeral pair.
+        ...(typeof e2eePublicKey === "string" && e2eePublicKey.length <= 2048
+          ? { e2eePublicKey }
+          : {}),
       });
     }
 

@@ -276,6 +276,7 @@ describe("callManager", () => {
         user: callerUser,
         chatId: dummyChatId,
         type: "video",
+        e2eeCommitment: "a".repeat(64),
       });
       expect(res.status).toBe(200);
       expect(res.call.chatId).toBe(dummyChatId);
@@ -288,6 +289,7 @@ describe("callManager", () => {
         type: "call:incoming",
         chatId: dummyChatId,
         callType: "video",
+        e2eeCommitment: "a".repeat(64),
         caller: {
           id: callerUser.id,
           username: callerUser.username,
@@ -352,12 +354,14 @@ describe("callManager", () => {
       const res = await callManager.acceptCall({
         user: calleeUser,
         chatId: dummyChatId,
+        e2eePublicKey: "callee-ephemeral-pub",
       });
       expect(res.status).toBe(200);
       expect(res.call.status).toBe("connected");
       expect(mockDeps.emitToUser).toHaveBeenCalledWith("alice", {
         type: "call:accepted",
         chatId: dummyChatId,
+        e2eePublicKey: "callee-ephemeral-pub",
       });
     });
   });

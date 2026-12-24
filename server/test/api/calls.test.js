@@ -303,29 +303,34 @@ describe("/api/calls endpoints", () => {
       });
     });
 
-    it("POST /api/calls/offer relays sdp to peer", async () => {
+    it("POST /api/calls/offer relays the encrypted envelope to peer", async () => {
       const res = await request(app)
         .post("/api/calls/offer")
         .set("Cookie", "sid=alice-token")
-        .send({ chatId: CHAT_ID, sdp: { type: "offer", sdp: "dummy" } });
+        .send({
+          chatId: CHAT_ID,
+          encrypted: "sb-sec-v1:dummy",
+          e2eePublicKey: "caller-pub",
+        });
       expect(res.status).toBe(200);
       expect(emitSseEvent).toHaveBeenCalledWith("bob", {
         type: "call:offer",
         chatId: CHAT_ID,
-        sdp: { type: "offer", sdp: "dummy" },
+        encrypted: "sb-sec-v1:dummy",
+        e2eePublicKey: "caller-pub",
       });
     });
 
-    it("POST /api/calls/ice-candidate relays candidate to peer", async () => {
+    it("POST /api/calls/ice-candidate relays the encrypted envelope to peer", async () => {
       const res = await request(app)
         .post("/api/calls/ice-candidate")
         .set("Cookie", "sid=bob-token")
-        .send({ chatId: CHAT_ID, candidate: { candidate: "cand-1" } });
+        .send({ chatId: CHAT_ID, encrypted: "sb-sec-v1:dummy" });
       expect(res.status).toBe(200);
       expect(emitSseEvent).toHaveBeenCalledWith("alice", {
         type: "call:ice-candidate",
         chatId: CHAT_ID,
-        candidate: { candidate: "cand-1" },
+        encrypted: "sb-sec-v1:dummy",
       });
     });
 

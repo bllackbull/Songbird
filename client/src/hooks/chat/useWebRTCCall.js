@@ -6,6 +6,18 @@ import {
   foldIncomingRemoteStream,
 } from "../../utils/callCapabilities.js";
 import { logIceDiagnostics } from "../../utils/iceDiagnostics.js";
+import {
+  generateCallKeyPair,
+  commitmentForPublicKey,
+  deriveCallKey,
+  fingerprintForPublicKeys,
+  encryptCallSignal,
+  decryptCallSignal,
+} from "../../crypto/callE2ee.js";
+
+// Media signaling (SDP/ICE) is encrypted under the per-call ephemeral key;
+// camera/screen-share booleans stay plaintext (server-visible metadata only).
+const ENCRYPTED_SIGNAL_TYPES = new Set(["offer", "answer", "ice-candidate"]);
 
 /**
  * Grade connection quality from WebRTC stats into signal bars.
@@ -151,6 +163,7 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [remoteStreamTick, setRemoteStreamTick] = useState(0);
   const [callQuality, setCallQuality] = useState(UNKNOWN_QUALITY);
+  const [callFingerprint, setCallFingerprint] = useState(null);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isRemoteScreenSharing, setIsRemoteScreenSharing] = useState(false);
   const [isScreenAudioMuted, setIsScreenAudioMuted] = useState(false);
@@ -184,6 +197,14 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
   const hasMultipleCamerasRef = useRef(false);
   // Offer collisions: both peers may renegotiate at once. The callee is the
   // polite peer and yields; the caller ignores the colliding offer.
+  // Per-call E2EE ephemeral state (never persisted; cleared on reset).
+  const e2eePrivateKeyRef = useRef(null);
+  const e2eePublicKeyRef = useRef(null);
+  const e2eeExpectedCommitmentRef = useRef(null);
+  const e2eeKeyRef = useRef(null);
+  const e2eeOutSeqRef = useRef(0);
+  const e2eeSeenSeqsRef = useRef(new Set());
+  const e2eeMaxSeenSeqRef = useRef(-1);
   const isPolitePeerRef = useRef(false);
   const isMakingOfferRef = useRef(false);
   const isSettingRemoteAnswerRef = useRef(false);
@@ -236,21 +257,59 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
     callChatIdRef.current = callChatId;
   }, [callChatId]);
 
+  const establishE2eeKey = useCallback(async (peerPublicKey) => {
+    if (e2eeKeyRef.current) return true;
+    if (!e2eePrivateKeyRef.current || !peerPublicKey || !e2eePublicKeyRef.current) return false;
+    try {
+      e2eeKeyRef.current = await deriveCallKey(e2eePrivateKeyRef.current, peerPublicKey);
+      setCallFingerprint(
+        await fingerprintForPublicKeys(e2eePublicKeyRef.current, peerPublicKey),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
+  const checkE2eeSeq = useCallback((seq) => {
+    const seen = e2eeSeenSeqsRef.current;
+    if (seen.has(seq) || seq <= e2eeMaxSeenSeqRef.current - 64) return false;
+    seen.add(seq);
+    if (seq > e2eeMaxSeenSeqRef.current) e2eeMaxSeenSeqRef.current = seq;
+    if (seen.size > 1000) {
+      for (const s of seen) if (s <= e2eeMaxSeenSeqRef.current - 64) seen.delete(s);
+    }
+    return true;
+  }, []);
+
   // Outgoing signal sender: prefers WebSocket if open, falls back to POST /api/calls/:action
   const postSignal = useCallback(
     async (path, body = {}) => {
+      let sentBody = body;
+      if (ENCRYPTED_SIGNAL_TYPES.has(path)) {
+        // Fail closed: never relay SDP/ICE in plaintext.
+        if (!e2eeKeyRef.current) return { ok: false, error: "e2ee key not established" };
+        const { chatId, ...plain } = body;
+        sentBody = {
+          chatId,
+          encrypted: await encryptCallSignal(e2eeKeyRef.current, e2eeOutSeqRef.current++, plain),
+          // Revealed with the first offer; the callee verifies it against the
+          // commitment received at ring time before deriving the key.
+          ...(path === "offer" ? { e2eePublicKey: e2eePublicKeyRef.current } : {}),
+        };
+      }
       if (realtimeSenderRef?.current) {
         try {
           const sent = realtimeSenderRef.current({
             action: "call_signal",
             signalType: path,
-            chatId: body.chatId,
-            data: body,
+            chatId: sentBody.chatId,
+            data: sentBody,
           });
           if (sent) return { ok: true };
         } catch (_) {}
       }
-      return await sendCallSignal(path, body);
+      return await sendCallSignal(path, sentBody);
     },
     [realtimeSenderRef]
   );
@@ -351,6 +410,14 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
     }
 
     pendingCandidatesRef.current = [];
+    e2eePrivateKeyRef.current = null;
+    e2eePublicKeyRef.current = null;
+    e2eeExpectedCommitmentRef.current = null;
+    e2eeKeyRef.current = null;
+    e2eeOutSeqRef.current = 0;
+    e2eeSeenSeqsRef.current = new Set();
+    e2eeMaxSeenSeqRef.current = -1;
+    setCallFingerprint(null);
     isPolitePeerRef.current = false;
     isMakingOfferRef.current = false;
     isSettingRemoteAnswerRef.current = false;
@@ -591,9 +658,13 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
           localVideoRef.current.srcObject = gotStream;
         }
 
+        const keyPair = await generateCallKeyPair();
+        e2eePrivateKeyRef.current = keyPair.privateKey;
+        e2eePublicKeyRef.current = keyPair.publicKeyBase64;
         const res = await postSignal("start", {
           chatId: normalizedChatId,
           type,
+          e2eeCommitment: await commitmentForPublicKey(keyPair.publicKeyBase64),
         });
         if (!res?.ok && !res?.call) {
           finishCall("failed");
@@ -724,7 +795,13 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
         } catch (_) {}
       }
 
-      const res = await postSignal("accept", { chatId });
+      const keyPair = await generateCallKeyPair();
+      e2eePrivateKeyRef.current = keyPair.privateKey;
+      e2eePublicKeyRef.current = keyPair.publicKeyBase64;
+      const res = await postSignal("accept", {
+        chatId,
+        e2eePublicKey: keyPair.publicKeyBase64,
+      });
       if (res === null) {
         finishCall("failed");
         return;
@@ -1053,6 +1130,39 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
     async (payload) => {
       if (!payload?.type) return;
 
+      if (["call:offer", "call:answer", "call:ice-candidate"].includes(payload.type)) {
+        if (!payload.encrypted) {
+          finishCall("failed");
+          return;
+        }
+        if (!e2eeKeyRef.current) {
+          if (payload.type !== "call:offer") return;
+          const peerPublicKey = payload.e2eePublicKey;
+          const expected = e2eeExpectedCommitmentRef.current;
+          if (
+            !peerPublicKey ||
+            !expected ||
+            !e2eePrivateKeyRef.current ||
+            (await commitmentForPublicKey(peerPublicKey)) !== expected ||
+            !(await establishE2eeKey(peerPublicKey))
+          ) {
+            finishCall("failed");
+            return;
+          }
+        }
+        try {
+          const { payload: plain, seq } = await decryptCallSignal(
+            e2eeKeyRef.current,
+            payload.encrypted,
+          );
+          if (!checkE2eeSeq(seq)) return;
+          Object.assign(payload, plain);
+        } catch (_) {
+          finishCall("failed");
+          return;
+        }
+      }
+
       switch (payload.type) {
         case "call:incoming": {
           // If this client does not support WebRTC / is on insecure HTTP, auto-reject without showing modal
@@ -1070,6 +1180,7 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
             return;
           }
           isPolitePeerRef.current = true;
+          e2eeExpectedCommitmentRef.current = payload.e2eeCommitment || null;
           setCallState("ringing");
           callStateRef.current = "ringing";
           setCallType(payload.callType || "voice");
@@ -1098,6 +1209,10 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
             return;
           }
           try {
+            if (!(await establishE2eeKey(payload.e2eePublicKey))) {
+              finishCall("failed");
+              return;
+            }
             const pc = await createPeerConnection();
             if (localStreamRef.current) {
               localStreamRef.current
@@ -1297,7 +1412,7 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
           break;
       }
     },
-    [createPeerConnection, postSignal, finishCall, sendOffer]
+    [createPeerConnection, postSignal, finishCall, sendOffer, establishE2eeKey, checkE2eeSeq]
   );
 
   // Recover a call that started while this app was closed.
@@ -1329,6 +1444,7 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
     callPeer,
     callDuration,
     callQuality,
+    callFingerprint,
     isMuted,
     isCameraOff,
     isCameraUnavailable,

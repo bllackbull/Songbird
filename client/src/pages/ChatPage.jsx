@@ -1096,6 +1096,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     callPeer,
     callDuration,
     callQuality,
+    callFingerprint,
     isMuted,
     isCameraOff,
     isCameraUnavailable,
@@ -7832,6 +7833,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
           callPeer={resolvedCallPeer}
           callDuration={callDuration}
           callQuality={callQuality}
+          callFingerprint={callFingerprint}
           isMuted={isMuted}
           isCameraOff={isCameraOff}
           cameraUnavailable={

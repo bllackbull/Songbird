@@ -77,6 +77,7 @@ export const CallScreen = memo(function CallScreen({
   callPeer,
   callDuration,
   callQuality,
+  callFingerprint,
   isMuted,
   isCameraOff,
   cameraUnavailable = false,
@@ -685,6 +686,16 @@ export const CallScreen = memo(function CallScreen({
                   {isEnding ? null : <SignalIndicator quality={callQuality} />}
                   {stateLabel}
                 </p>
+                {callFingerprint ? (
+                  <p
+                    data-testid="call-fingerprint"
+                    className="mt-0.5 break-all text-xs text-white/50"
+                    title="Compare this code with the other person to verify the call is end-to-end encrypted"
+                  >
+                    Compare:{" "}
+                    {callFingerprint.match(/.{1,4}/g).join(" ")}
+                  </p>
+                ) : null}
               </div>
             </div>
             <Tooltip label="Back to chats">

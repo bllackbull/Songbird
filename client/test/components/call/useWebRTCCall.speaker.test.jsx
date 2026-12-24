@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWebRTCCall } from "../../../src/hooks/chat/useWebRTCCall.js";
 import { CallScreen } from "../../../src/components/call/CallScreen.jsx";
 import { sendCallSignal, fetchIceServers } from "../../../src/api/chatApi.js";
+import { generateCallKeyPair } from "../../../src/crypto/callE2ee.js";
 
 // No network in tests: the hook fetches ICE servers on mount.
 vi.mock("../../../src/api/chatApi.js", () => ({
@@ -481,6 +482,10 @@ describe("useWebRTCCall without a camera", () => {
 
   function NoCameraOfferHarness() {
     const { startCall, handleSignal } = useWebRTCCall({});
+    const [calleePublicKey, setCalleePublicKey] = useState(null);
+    useEffect(() => {
+      void generateCallKeyPair().then((kp) => setCalleePublicKey(kp.publicKeyBase64));
+    }, []);
     return (
       <div>
         <button
@@ -491,7 +496,10 @@ describe("useWebRTCCall without a camera", () => {
         </button>
         <button
           type="button"
-          onClick={() => handleSignal({ type: "call:accepted", chatId: "c1" })}
+          disabled={!calleePublicKey}
+          onClick={() =>
+            handleSignal({ type: "call:accepted", chatId: "c1", e2eePublicKey: calleePublicKey })
+          }
         >
           simulate accepted
         </button>

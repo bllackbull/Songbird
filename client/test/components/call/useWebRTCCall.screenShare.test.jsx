@@ -17,9 +17,18 @@ const CHAT_ID = "chat-share";
 function toPeerEvent(signalType, data) {
   switch (signalType) {
     case "start":
-      return { type: "call:incoming", chatId: CHAT_ID, callType: data.type };
+      return {
+        type: "call:incoming",
+        chatId: CHAT_ID,
+        callType: data.type,
+        e2eeCommitment: data.e2eeCommitment,
+      };
     case "accept":
-      return { type: "call:accepted", chatId: CHAT_ID };
+      return {
+        type: "call:accepted",
+        chatId: CHAT_ID,
+        e2eePublicKey: data.e2eePublicKey,
+      };
     case "reject":
       return { type: "call:rejected", chatId: CHAT_ID };
     case "end":
