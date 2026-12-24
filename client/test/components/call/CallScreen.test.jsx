@@ -524,7 +524,7 @@ describe("CallScreen controls layout", () => {
       expect(tooltipZ).toBeGreaterThan(overlayZ);
     });
 
-    test("connected peer-info bar moves up but keeps the video stage pinned", async () => {
+    test("connected header is a 136px spacer so the video stage keeps its original size", async () => {
       render(
         <CallScreen
           {...makeProps({ callState: "connected", callType: "voice" })}
@@ -532,12 +532,19 @@ describe("CallScreen controls layout", () => {
       );
       const name = page.getByText("Alice");
       await expect.element(name).toBeInTheDocument();
-      const bar = name.element().closest("div.relative.z-20");
-      // Centered peer header: pt-16 clears the top emoji/back-button row,
-      // pb-6 keeps the spacing above the flex-1 video stage below it.
-      expect(bar.className).toContain("pt-16");
-      expect(bar.className).toContain("pb-6");
-      expect(bar.className).not.toContain("pt-20");
+      const dialog = page.getByRole("dialog").element();
+      // Original header height (pt-14 + h-14 avatar + pb-6) preserved as a
+      // spacer; peer identity now centers inside the stage below it.
+      const spacer = [...dialog.querySelectorAll("div")].find((el) =>
+        el.className.includes("h-[136px]"),
+      );
+      expect(spacer).toBeTruthy();
+      expect(dialog.querySelector('video[aria-label="Remote video"]')).not.toBeNull();
+      // Avatar block is vertically centered (justify-center) in the stage.
+      let node = name.element();
+      while (node && !node.className.includes("inset-0")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
     });
 
     test("Secure badge zone outstacks the peer-info bar for hit-testing", async () => {
@@ -549,19 +556,17 @@ describe("CallScreen controls layout", () => {
       const name = page.getByText("Alice");
       await expect.element(name).toBeInTheDocument();
 
-      // The badge hovering zone and the peer-info bar both span the badge's
-      // on-screen position; with an equal z-index the later DOM node (the
-      // bar, with its transparent top padding) wins pointer events and the
-      // Tooltips around the badge never see a hover. The badge zone must sit
-      // strictly above it.
+      // The badge hovering zone must sit strictly above the peer-info
+      // overlay (now a centered block inside the stage) for hit-testing.
       const badgeZone = page
         .getByText("Secure")
         .element()
         .closest("div.absolute");
-      const bar = name.element().closest("div.relative.z-20");
-      const badgeZ = Number(getComputedStyle(badgeZone).zIndex);
-      const barZ = Number(getComputedStyle(bar).zIndex);
-      expect(badgeZ).toBeGreaterThan(barZ);
+      const bar = name.element().closest(".inset-0");
+      // Computed z-index is "auto" in the isolated test stylesheet, so
+      // compare the stacking classes directly (z-30 badge over z-10 overlay).
+      expect(badgeZone.className).toContain("z-30");
+      expect(bar.className).toContain("z-10");
     });
   });
 
@@ -658,6 +663,9 @@ describe("CallScreen controls layout", () => {
       const column = nameRow.parentElement;
       expect(column.className).toContain("flex-col");
       expect(column.className).toContain("items-center");
+      // Centered in height too: the overlay fills the stage and centers content.
+      expect(column.className).toContain("justify-center");
+      expect(column.className).toContain("inset-0");
       // The large centered avatar sits in the column above the name.
       const avatarEl = [...column.children].find((el) =>
         el.className.includes("h-24"),

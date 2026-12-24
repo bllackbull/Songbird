@@ -711,7 +711,10 @@ export const CallScreen = memo(function CallScreen({
 
         {/* Top section - peer info */}
         {callState === "connected" ? (
-          <div className="relative z-20 flex w-full shrink-0 flex-col items-center px-6 pb-6 pt-16">
+          // Spacer preserving the original header height (pt-14 + h-14 + pb-6)
+          // so the video stage below keeps its exact previous size. The peer
+          // avatar/name/status render centered inside the stage instead.
+          <div className="relative z-20 h-[136px] w-full shrink-0">
             <Tooltip
               label="Back to chats"
               className="absolute left-6 top-[18px] z-30"
@@ -726,32 +729,6 @@ export const CallScreen = memo(function CallScreen({
                 <ArrowLeft size={18} />
               </button>
             </Tooltip>
-            <Avatar
-              src={callPeer?.avatar || ""}
-              alt={peerName}
-              name={peerName}
-              color={peerColor}
-              initials={peerInitials}
-              className="h-24 w-24 text-2xl shadow-xl"
-            />
-            <div className="mt-4 flex max-w-[20rem] items-center justify-center gap-0.5 px-4 min-w-0">
-              <h2
-                className={`max-w-[20rem] truncate text-xl font-semibold text-white ${
-                  hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
-                }`}
-                dir="auto"
-              >
-                {peerName}
-              </h2>
-              {Boolean(peerVerified) && <VerifiedBadge size={18} />}
-              <UserRoleBadge role={peerRole} size={18} />
-            </div>
-            <p
-              className={`mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
-            >
-              {isEnding ? null : <SignalIndicator quality={callQuality} />}
-              {stateLabel}
-            </p>
           </div>
         ) : (
         <div className="relative z-20 flex shrink-0 flex-col items-center pt-14">
@@ -794,6 +771,38 @@ export const CallScreen = memo(function CallScreen({
             isStageFullscreen ? "bg-black" : "rounded-2xl"
           }`}
         >
+          {/* Peer identity centered in the stage area; the remote video
+              element below paints over it when video is on. */}
+          {!remoteOn ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-6">
+              <Avatar
+                src={callPeer?.avatar || ""}
+                alt={peerName}
+                name={peerName}
+                color={peerColor}
+                initials={peerInitials}
+                className="h-24 w-24 text-2xl shadow-xl"
+              />
+              <div className="mt-4 flex max-w-[20rem] items-center justify-center gap-0.5 px-4 min-w-0">
+                <h2
+                  className={`max-w-[20rem] truncate text-xl font-semibold text-white ${
+                    hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
+                  }`}
+                  dir="auto"
+                >
+                  {peerName}
+                </h2>
+                {Boolean(peerVerified) && <VerifiedBadge size={18} />}
+                <UserRoleBadge role={peerRole} size={18} />
+              </div>
+              <p
+                className={`mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
+              >
+                {isEnding ? null : <SignalIndicator quality={callQuality} />}
+                {stateLabel}
+              </p>
+            </div>
+          ) : null}
           <video
             ref={handleRemoteVideoRef}
             autoPlay
