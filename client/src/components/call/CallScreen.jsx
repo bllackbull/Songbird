@@ -660,7 +660,7 @@ export const CallScreen = memo(function CallScreen({
         ) : null}
 
         {/* E2EE verification emojis - very top; click for details */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center pt-4">
+        <div className="pointer-events-none absolute inset-x-0 top-[18px] z-30 flex h-9 items-center justify-center">
           {fingerprintEmojis.length ? (
             <div className="pointer-events-auto relative">
               <button
@@ -709,10 +709,10 @@ export const CallScreen = memo(function CallScreen({
                 type="button"
                 onClick={handleBack}
                 disabled={isEnding}
-                className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-emerald-500/30 bg-slate-950/80 text-emerald-200 transition hover:border-emerald-300 hover:shadow-md ${controlState}`}
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-white/90 transition hover:bg-white/10 hover:text-white ${controlState}`}
                 aria-label="Back to chats"
               >
-                <ArrowLeft size={18} />
+                <ArrowLeft size={20} />
               </button>
             </Tooltip>
           </div>

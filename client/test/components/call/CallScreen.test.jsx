@@ -679,7 +679,7 @@ describe("CallScreen controls layout", () => {
   });
 
   describe("Back button and floating PiP mode", () => {
-    test("Back button mirrors the chat window back button: top-left bordered circle at phone size", async () => {
+    test("Back button keeps phone size/placement with the old chat button look", async () => {
       render(
         <CallScreen
           {...makeProps({ callState: "connected", callType: "voice" })}
@@ -691,7 +691,8 @@ describe("CallScreen controls layout", () => {
       expect(el.className).toContain("h-9");
       expect(el.className).toContain("w-9");
       expect(el.className).toContain("rounded-full");
-      expect(el.className).toContain("border");
+      expect(el.className).toContain("bg-transparent");
+      expect(el.className).not.toContain("border");
       // Absolute positioning lives on the Tooltip wrapper around the button.
       expect(el.parentElement.className).toContain("absolute");
       expect(el.parentElement.className).toContain("left-6");
@@ -705,6 +706,10 @@ describe("CallScreen controls layout", () => {
         .element()
         .closest("div.absolute");
       expect(badgeZone.className).toContain("pointer-events-none");
+      // Same row as the back button: 36px tall starting at the same 18px top.
+      expect(badgeZone.className).toContain("top-[18px]");
+      expect(badgeZone.className).toContain("h-9");
+      expect(badgeZone.className).toContain("items-center");
     });
 
     test("Back button is not shown during ringing state", async () => {
