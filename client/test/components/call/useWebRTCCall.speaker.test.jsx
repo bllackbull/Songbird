@@ -787,6 +787,49 @@ describe("CallScreen local reject timing", () => {
   });
 });
 
+describe("CallScreen E2EE verification emojis", () => {
+  test("shows 4 emojis instead of the Secure label; click opens the E2EE tooltip", async () => {
+    render(
+      <CallScreen
+        callState="connected"
+        callEndReason={null}
+        isCallClosing={false}
+        callType="voice"
+        callPeer={{ username: "bob", nickname: "Bob" }}
+        callDuration={1}
+        callQuality={{ level: 0, rttMs: null, packetLossPct: null }}
+        callFingerprint="0123456789abcdef0123456789abcdef"
+        isMuted={false}
+        isCameraOff
+        isRemoteCameraOff
+        isSpeakerOn
+        onAccept={() => {}}
+        onReject={() => {}}
+        onEnd={() => {}}
+        onToggleMute={() => {}}
+        onToggleCamera={() => {}}
+        onToggleSpeaker={() => {}}
+      />,
+    );
+    const emojiButton = page.getByRole("button", { name: "Verify end-to-end encryption" });
+    await expect.element(emojiButton).toBeInTheDocument();
+    expect(page.getByText("Secure", { exact: true }).query()).toBeNull();
+
+    await userEvent.click(emojiButton);
+    await expect
+      .element(page.getByText(/This call is end-to-end encrypted/))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Compare the four emojis/))
+      .toBeInTheDocument();
+
+    await userEvent.click(emojiButton);
+    await expect
+      .poll(() => Boolean(document.querySelector('[role="tooltip"]')))
+      .toBe(false);
+  });
+});
+
 function IceServerTimingHarness() {
   const { acceptCall, handleSignal } = useWebRTCCall({});
   return (

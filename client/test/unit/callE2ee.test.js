@@ -6,6 +6,8 @@ import {
   fingerprintForPublicKeys,
   encryptCallSignal,
   decryptCallSignal,
+  emojisForFingerprint,
+  CALL_FINGERPRINT_EMOJIS,
 } from "../../src/crypto/callE2ee.js";
 
 describe("call E2EE handshake primitives", () => {
@@ -55,6 +57,20 @@ describe("call E2EE handshake primitives", () => {
         caller.publicKeyBase64,
       ),
     );
+  });
+
+  test("fingerprint maps deterministically to 4 distinct-table emojis", () => {
+    expect(new Set(CALL_FINGERPRINT_EMOJIS).size).toBe(CALL_FINGERPRINT_EMOJIS.length);
+    expect(CALL_FINGERPRINT_EMOJIS.length).toBeGreaterThanOrEqual(64);
+
+    const hex = "0123456789abcdef0123456789abcdef";
+    const emojis = emojisForFingerprint(hex);
+    expect(emojis).toHaveLength(4);
+    for (const e of emojis) expect(CALL_FINGERPRINT_EMOJIS).toContain(e);
+    expect(emojisForFingerprint(hex)).toEqual(emojis);
+    expect(emojisForFingerprint("fedcba9876543210fedcba9876543210")).not.toEqual(emojis);
+    expect(emojisForFingerprint("")).toEqual([]);
+    expect(emojisForFingerprint(null)).toEqual([]);
   });
 
   test("tampered signaling envelope fails to decrypt", async () => {

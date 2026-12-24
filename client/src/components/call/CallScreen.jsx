@@ -27,6 +27,7 @@ import VerifiedBadge from "../common/VerifiedBadge.jsx";
 import { getAvatarInitials } from "../../utils/avatarInitials.js";
 import { hasPersian } from "../../utils/fontUtils.js";
 import { useMobileViewport } from "../../hooks/chat/useMobileViewport.js";
+import { emojisForFingerprint } from "../../crypto/callE2ee.js";
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60);
@@ -107,6 +108,7 @@ export const CallScreen = memo(function CallScreen({
   onMinimizeChange,
 }) {
   const [internalMinimized, setInternalMinimized] = useState(false);
+  const [showEmojiInfo, setShowEmojiInfo] = useState(false);
   const minimized =
     controlledMinimized !== undefined ? controlledMinimized : internalMinimized;
   const setMinimized = useCallback(
@@ -152,6 +154,7 @@ export const CallScreen = memo(function CallScreen({
   const peerName = callPeer?.nickname || callPeer?.username || "Unknown";
   const peerInitials = getAvatarInitials(peerName);
   const peerColor = callPeer?.color || "#10b981";
+  const fingerprintEmojis = emojisForFingerprint(callFingerprint);
   const peerVerified = Boolean(callPeer?.verified ?? callPeer?.user_verified);
   const peerRole = callPeer?.role || callPeer?.user_role || null;
 
@@ -645,14 +648,40 @@ export const CallScreen = memo(function CallScreen({
           <audio ref={handleScreenAudioRef} autoPlay playsInline className="hidden" />
         ) : null}
 
-        {/* Secure badge - very top */}
+        {/* E2EE verification emojis - very top; click for details */}
         <div className="absolute inset-x-0 top-0 z-30 flex justify-center pt-4">
-          <Tooltip label="Peer-to-peer encrypted">
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
-              <Lock size={12} />
-              Secure
-            </span>
-          </Tooltip>
+          {fingerprintEmojis.length ? (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowEmojiInfo((v) => !v)}
+                aria-expanded={showEmojiInfo}
+                aria-label="Verify end-to-end encryption"
+                className="flex items-center gap-1 rounded-full px-2 py-1 text-xl leading-none transition hover:bg-white/10"
+              >
+                {fingerprintEmojis.map((emoji, i) => (
+                  <span key={i} aria-hidden="true">{emoji}</span>
+                ))}
+              </button>
+              {showEmojiInfo ? (
+                <div
+                  role="tooltip"
+                  className="absolute left-1/2 top-full z-50 mt-2 w-64 -translate-x-1/2 rounded-xl border border-white/15 bg-slate-900/95 p-3 text-center text-xs leading-relaxed text-white shadow-xl"
+                >
+                  This call is end-to-end encrypted. Compare the four emojis
+                  above with what {peerName} sees — if they match, no one in
+                  the middle can listen in.
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <Tooltip label="Peer-to-peer encrypted">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
+                <Lock size={12} />
+                Secure
+              </span>
+            </Tooltip>
+          )}
         </div>
 
         {/* Top section - peer info */}
@@ -686,16 +715,6 @@ export const CallScreen = memo(function CallScreen({
                   {isEnding ? null : <SignalIndicator quality={callQuality} />}
                   {stateLabel}
                 </p>
-                {callFingerprint ? (
-                  <p
-                    data-testid="call-fingerprint"
-                    className="mt-0.5 break-all text-xs text-white/50"
-                    title="Compare this code with the other person to verify the call is end-to-end encrypted"
-                  >
-                    Compare:{" "}
-                    {callFingerprint.match(/.{1,4}/g).join(" ")}
-                  </p>
-                ) : null}
               </div>
             </div>
             <Tooltip label="Back to chats">

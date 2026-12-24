@@ -29,6 +29,29 @@ export const deriveCallKey = (privateKey, peerPublicKeyBase64) =>
 
 export const fingerprintForPublicKeys = (a, b) => computeKeyPicture(a, b);
 
+// 128 visually distinct emojis; 4 picks ≈ 28 bits, enough given the
+// commit-reveal handshake limits a MITM to one blind guess (see Telegram).
+export const CALL_FINGERPRINT_EMOJIS = [
+  "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔",
+  "🐧", "🐦", "🦆", "🦅", "🦉", "🐺", "🐗", "🐴", "🦄", "🐝", "🦋", "🐌", "🐞", "🐢", "🐍", "🐙",
+  "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍅",
+  "🍆", "🥑", "🥦", "🥕", "🌽", "🌶", "🍄", "🥜",
+  "🚗", "🚲", "🚀", "⛵", "🏠", "🏰", "⛺", "🌋", "🗽", "🗼", "🎡", "🎢", "🎠", "⛲", "⏰", "⌛",
+  "📱", "💻", "🖥", "📷", "🎥", "🔑", "💡", "📚",
+  "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🥊", "🥋", "⛳", "🏹", "🎣", "🥇",
+  "🏆", "🎯", "🎨", "🎭", "🎪", "🎬", "🎤", "🎧",
+  "☀️", "🌙", "⭐", "🌧", "🌩", "⛈", "❄️", "🔥", "💧", "🌊", "🌈", "☂️", "☃️", "⚡", "🍀", "🍁",
+  "🍂", "🍃", "🌺", "🌸", "🌻", "🌹", "🌷", "🌼",
+];
+
+// Map the 32-hex-char fingerprint (4×32-bit chunks) to 4 table emojis.
+export function emojisForFingerprint(hex) {
+  if (!hex || !/^[0-9a-f]{32}$/.test(hex)) return [];
+  return [0, 1, 2, 3].map(
+    (i) => CALL_FINGERPRINT_EMOJIS[parseInt(hex.slice(i * 8, i * 8 + 8), 16) % CALL_FINGERPRINT_EMOJIS.length],
+  );
+}
+
 export function encryptCallSignal(key, seq, payload) {
   return encryptSecretMessage(key, JSON.stringify(payload), seq);
 }
