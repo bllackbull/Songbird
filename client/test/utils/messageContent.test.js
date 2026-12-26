@@ -4,7 +4,29 @@ import {
   hasMessageText,
   getMessageFiles,
   FILE_SUMMARY_PATTERN,
+  formatCallDuration,
 } from "../../src/utils/messageContent.js";
+
+// ─── formatCallDuration ───────────────────────────────────────────────────────
+
+describe("formatCallDuration", () => {
+  test.each([
+    [0, "00:00"],
+    [34, "00:34"],
+    [60, "01:00"],
+    [65, "01:05"],
+    [600, "10:00"],
+    [3600, "1:00:00"],
+    [3661, "1:01:01"],
+    [34.9, "00:34"],
+  ])("%s -> %s", (input, expected) => {
+    expect(formatCallDuration(input)).toBe(expected);
+  });
+
+  test.each([null, undefined, NaN, -5, "34"])("invalid %s -> empty", (input) => {
+    expect(formatCallDuration(input)).toBe("");
+  });
+});
 
 // ─── FILE_SUMMARY_PATTERN ─────────────────────────────────────────────────────
 

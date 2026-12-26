@@ -864,6 +864,22 @@ describe("MessageItem — call-log messages", () => {
     await expect
       .element(page.getByText("Incoming call"))
       .toBeInTheDocument();
+    // Duration renders on its own line under the label.
+    await expect.element(page.getByText("01:05")).toBeInTheDocument();
+  });
+
+  test("call log without a duration segment shows no duration line", async () => {
+    render(
+      <MessageItem
+        {...CALL_LOG_BASE_PROPS}
+        msg={makeMsg({ body: "[[call:voice:failed]]" })}
+      />,
+    );
+    await expect
+      .element(page.getByText("Failed call"))
+      .toBeInTheDocument();
+    expect(page.getByText("00:00").query()).toBeNull();
+    expect(page.getByText("01:05").query()).toBeNull();
   });
 
   test("clicking the call log triggers a callback with the call type", async () => {

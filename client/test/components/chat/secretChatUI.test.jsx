@@ -6,7 +6,7 @@
 import "../../../src/index.css";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { render } from "vitest-browser-react";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import ChatPage from "../../../src/pages/ChatPage.jsx";
 import ChatProfileModal from "../../../src/components/modals/ChatProfileModal.jsx";
 import { OPEN_CHAT_ID_KEY } from "../../../src/utils/chatPageConstants.js";
@@ -823,6 +823,33 @@ describe("secret chat UI states and restrictions", () => {
     expect(sizes[0]).toEqual(sizes[1]);
     expect(sizes[0][0]).toBe(sizes[0][1]); // square
     expect(sizes[0][0]).toBe(88);
+  });
+
+  test("active secret chat profile shows working voice/video call buttons", async () => {
+    const onStartVoiceCall = vi.fn();
+    render(
+      <ChatProfileModal
+        open
+        chat={buildSecretChat()}
+        targetUser={PEER}
+        currentUser={ME}
+        onClose={vi.fn()}
+        onOpenChat={vi.fn()}
+        onToggleMute={vi.fn()}
+        onStartVoiceCall={onStartVoiceCall}
+        onStartVideoCall={vi.fn()}
+        keyPicture={KEY_PICTURE}
+        secretChatState="active"
+      />,
+    );
+
+    const voiceBtn = page.getByRole("button", { name: "Voice call", exact: true });
+    await expect.element(voiceBtn).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Video call", exact: true }))
+      .toBeInTheDocument();
+    await userEvent.click(voiceBtn);
+    expect(onStartVoiceCall).toHaveBeenCalledWith(PEER);
   });
 
   test("normal DM profile actions stay in one row of equal squares on a phone viewport", async () => {

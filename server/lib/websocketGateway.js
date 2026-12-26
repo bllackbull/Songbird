@@ -236,6 +236,7 @@ export function createWebSocketGateway({
                       user: currentSession,
                       chatId,
                       type: data?.type,
+                      e2eeCommitment: data?.e2eeCommitment,
                     });
                     if (res?.error && typeof ws.send === "function") {
                       ws.send(JSON.stringify({ type: "call:error", chatId, error: res.error }));
@@ -244,6 +245,7 @@ export function createWebSocketGateway({
                     const res = await callManager.acceptCall({
                       user: currentSession,
                       chatId,
+                      e2eePublicKey: data?.e2eePublicKey,
                     });
                     if (res?.error && typeof ws.send === "function") {
                       ws.send(JSON.stringify({ type: "call:error", chatId, error: res.error }));

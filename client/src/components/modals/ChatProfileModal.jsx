@@ -70,6 +70,7 @@ export default function ChatProfileModal({
   onStartSecretChat,
   onStartSecretChatError,
   keyPicture = null,
+  secretChatState = null,
   showJoinAction = false,
   onJoinChat,
   showMembers = true,
@@ -338,8 +339,8 @@ export default function ChatProfileModal({
     typeof onStartSecretChat === "function";
   const secretChatDisabled = CHAT_PAGE_CONFIG.secretChatEnabled === false;
   const callSupported = isCallSupported();
-  // Secret chats are text-only: no voice/video call buttons.
-  const showCallButtons = !isSecretChat;
+  // Calls work in secret chats too, once the secret handshake is active.
+  const showCallButtons = !isSecretChat || secretChatState === "active";
   const showVoiceCallButton =
     !isGroup && !isChannel && showCallButtons && Boolean(onStartVoiceCall);
   const showVideoCallButton =

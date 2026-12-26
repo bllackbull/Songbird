@@ -159,8 +159,8 @@ export default function ChatWindowPanel({
   const isDeletedPeer = Boolean(activeHeaderPeer?.isDeleted || !activeHeaderPeer?.username);
   const callSupported = isCallSupported();
   const isCallDisabled = isDeletedPeer || !callSupported || isInCall;
-  // Secret chats are text-only: no voice/video call entry points at all.
-  const callsHiddenForSecret = isSecretChat;
+  // Calls work in secret chats too, once the secret handshake is active.
+  const callsHiddenForSecret = isSecretChat && secretChatState !== "active";
   const isVoiceCallDisabled = isCallDisabled || callsDisabled;
   const isVideoCallDisabled = isCallDisabled || callsDisabled || videoCallsDisabled;
   const showChannelMuteFooter = Boolean(

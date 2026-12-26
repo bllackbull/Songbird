@@ -112,23 +112,59 @@ jobs:
           restore-keys: |
             vitest-vite-
 
-      # Sharded: a single full-suite run wedges a late Firefox iframe
-      # ("Cannot connect to the server in 60 seconds") as the browser
-      # process accumulates ~54 files. Fresh processes per shard avoid it.
+      # Sharded into eighths: a single full-suite run wedges a late Firefox
+      # iframe ("Cannot connect to the server in 60 seconds") as the browser
+      # process accumulates files. Fresh processes per shard avoid it.
       # secretChatUI runs alone at the end: in vitest 5.1.2 on Firefox,
       # whichever file loads right after it fails to connect (60s), while
       # it passes when run by itself in both browsers.
-      - name: Run client browser tests (shard 1/2)
+      - name: Run client browser tests (shard 1/8)
         timeout-minutes: 10
         env:
           VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
-        run: npm run test:browser --prefix client -- --shard=1/2 --maxWorkers=1
+        run: npm run test:browser --prefix client -- --shard=1/8 --maxWorkers=1
 
-      - name: Run client browser tests (shard 2/2)
+      - name: Run client browser tests (shard 2/8)
         timeout-minutes: 10
         env:
           VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
-        run: npm run test:browser --prefix client -- --shard=2/2 --maxWorkers=1
+        run: npm run test:browser --prefix client -- --shard=2/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 3/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=3/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 4/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=4/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 5/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=5/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 6/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=6/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 7/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=7/8 --maxWorkers=1
+
+      - name: Run client browser tests (shard 8/8)
+        timeout-minutes: 10
+        env:
+          VITEST_EXCLUDE_SECRET_CHAT_UI: "1"
+        run: npm run test:browser --prefix client -- --shard=8/8 --maxWorkers=1
 
       - name: Run secretChatUI browser tests
         timeout-minutes: 10

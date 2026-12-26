@@ -16,6 +16,10 @@ WebRTC establishes an encrypted direct peer-to-peer connection between two parti
    - **STUN:** Resolves public IP and port mappings between peers across typical home routers and NATs.
    - **TURN:** Relays encrypted media traffic when both participants are behind restrictive symmetric firewalls or mobile carrier CGNAT.
 
+## End-to-End Encryption
+
+Each call generates a fresh ephemeral ECDH key pair on both sides. The caller first sends only a SHA-256 hash commitment of its public key; after the callee accepts with its own ephemeral public key, the caller reveals its public key with the first offer and the callee verifies it against the commitment. SDP offers/answers and ICE candidates are then encrypted with the resulting per-call AES-GCM key, so the signaling server only relays opaque envelopes and cannot substitute SDP fingerprints. Both call screens show a short verification code derived from the two public keys — compare it with the other person (out of band) to confirm no man-in-the-middle. Camera/screen-share state flags and call metadata (who called whom, when, for how long) remain visible to the server. Older clients that don't implement this handshake cannot establish calls with updated clients.
+
 ## Configuration
 
 You can set these in your `.env` file, or configure them from **Admin Panel → Services → TURN server** (see below). Env vars take precedence over panel values.

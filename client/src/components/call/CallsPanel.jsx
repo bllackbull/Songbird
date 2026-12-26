@@ -3,6 +3,7 @@ import { Check, Minus, Phone, Video } from "../../icons/lucide.js";
 import { hasPersian } from "../../utils/fontUtils.js";
 import { getAvatarInitials } from "../../utils/avatarInitials.js";
 import {
+  formatCallDuration,
   getCallLogLabel,
   parseCallLogBody,
 } from "../../utils/messageContent.js";
@@ -34,7 +35,7 @@ function mapCallRow(row) {
     createdAt: row.created_at,
     type: callLog.type,
     status: callLog.status,
-    durationSeconds: callLog.durationSeconds,
+    durationSeconds: callLog.duration,
     own,
     label: getCallLogLabel(callLog, own),
     peer,
@@ -201,6 +202,9 @@ export default function CallsPanel({
                           dir="auto"
                         >
                           {call.label}
+                          {call.durationSeconds != null
+                            ? ` (${formatCallDuration(call.durationSeconds)})`
+                            : ""}
                         </span>
                       </p>
                     </div>
