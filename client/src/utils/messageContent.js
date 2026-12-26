@@ -27,6 +27,16 @@ export const parseCallLogBody = (body) => {
 
 export const isCallLogBody = (body) => parseCallLogBody(body) !== null;
 
+// "00:34" under an hour, "1:01:01" at/over an hour; "" when unknown.
+export const formatCallDuration = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  const total = Math.floor(seconds);
+  const pad = (n) => String(n).padStart(2, "0");
+  const secs = total % 60;
+  if (total < 3600) return `${pad(Math.floor(total / 60))}:${pad(secs)}`;
+  return `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(secs)}`;
+};
+
 export const getCallLogLabel = (callLog, isOwnMessage) => {
   if (!callLog) return "";
   if (callLog.status === "cancelled") return "Cancelled call";

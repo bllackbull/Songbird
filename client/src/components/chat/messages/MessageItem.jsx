@@ -32,6 +32,7 @@ import {
   FILE_SUMMARY_PATTERN,
   getCallLogLabel,
   parseCallLogBody,
+  formatCallDuration,
 } from "../../../utils/messageContent.js";
 import { resolveMention, getCachedMention } from "../../../utils/mentions.js";
 import { summarizeFiles } from "../../../utils/messagePreview.js";
@@ -1403,13 +1404,20 @@ export const MessageItem = memo(function MessageItem({
                       <Phone size={16} />
                     )}
                   </span>
-                  <span
-                    className={`min-w-0 flex-1 truncate text-sm font-semibold ${
-                      hasPersian(callLogLabel) ? "font-fa" : ""
-                    }`}
-                    dir="auto"
-                  >
-                    {callLogLabel}
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate text-sm font-semibold ${
+                        hasPersian(callLogLabel) ? "font-fa" : ""
+                      }`}
+                      dir="auto"
+                    >
+                      {callLogLabel}
+                    </span>
+                    {callLog.duration != null ? (
+                      <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                        {formatCallDuration(callLog.duration)}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               ) : !shouldHideGeneratedFileBody ? (

@@ -41,6 +41,25 @@ describe("CallsPanel", () => {
     await expect.element(callBtn).not.toBeDisabled();
   });
 
+  test("shows the call duration in parentheses after the label", async () => {
+    render(
+      <CallsPanel
+        loadingCalls={false}
+        calls={SAMPLE_CALLS}
+        user={{ id: "user-2", username: "bob" }}
+        callsEditMode={false}
+        selectedCalls={[]}
+        toggleSelectCall={vi.fn()}
+        onRequestDeleteCall={vi.fn()}
+        onStartCall={vi.fn()}
+        isInCall={false}
+      />,
+    );
+
+    // SAMPLE_CALLS is a 60s connected call; viewer is not the caller.
+    await expect.element(page.getByText("Incoming call (01:00)")).toBeVisible();
+  });
+
   test("disables call buttons when isInCall is true", async () => {
     const onStartCall = vi.fn();
     render(
