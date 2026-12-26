@@ -816,7 +816,7 @@ export const CallScreen = memo(function CallScreen({
                 : bothOn
                   ? `absolute bottom-4 right-4 z-10 overflow-hidden rounded-xl border-2 border-white/20 shadow-lg ${pipSizing}`
                   : localOn
-                    ? "absolute inset-0 h-full w-full rounded-2xl"
+                    ? "absolute inset-0 z-20 h-full w-full rounded-2xl"
                     : "hidden"
             }
             style={{ aspectRatio: `${localAspect}` }}

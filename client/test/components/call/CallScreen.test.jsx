@@ -437,8 +437,11 @@ describe("CallScreen controls layout", () => {
       expect(local).not.toBeNull();
       expect(remote.className).toContain("hidden");
       // Positioning lives on the tile wrapper that contains the local video.
+      // It must stack above the centered identity overlay (z-10) so the
+      // peer avatar/name don't paint over your own camera preview.
       expect(local.parentElement.className).toContain("inset-0");
       expect(local.parentElement.className).toContain("rounded-2xl");
+      expect(local.parentElement.className).toContain("z-20");
     });
 
     test("both cameras off: no visible video, element stays mounted hidden", async () => {
