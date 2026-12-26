@@ -1275,7 +1275,7 @@ describe("CallScreen screen sharing", () => {
 });
 
 describe("camera flip button", () => {
-  test("shows overlay button on local preview and calls onFlipCamera", async () => {
+  test("takes the speaker button's slot while the camera is open and calls onFlipCamera", async () => {
     const onFlipCamera = vi.fn();
     const props = makeProps({
       callState: "connected",
@@ -1288,13 +1288,17 @@ describe("camera flip button", () => {
     render(<CallScreen {...props} />);
     const flip = page.getByRole("button", { name: "Flip camera" });
     await expect.element(flip).toBeInTheDocument();
-    // Same 40px family as the other stage overlay buttons (touch target).
-    expect(flip.element().className).toContain("h-10 w-10");
+    // Same 64px control family as the other control-row buttons.
+    expect(flip.element().className).toContain("h-16 w-16");
+    // The speaker toggle is replaced while flipping is available.
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .not.toBeInTheDocument();
     await userEvent.click(flip);
     expect(onFlipCamera).toHaveBeenCalledTimes(1);
   });
 
-  test("hidden when canFlipCamera is false", async () => {
+  test("speaker button shows instead when canFlipCamera is false", async () => {
     render(
       <CallScreen
         {...makeProps({
@@ -1308,6 +1312,28 @@ describe("camera flip button", () => {
     await expect
       .element(page.getByRole("button", { name: "Flip camera" }))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .toBeInTheDocument();
+  });
+
+  test("speaker button shows instead while the camera is off", async () => {
+    render(
+      <CallScreen
+        {...makeProps({
+          callState: "connected",
+          callType: "video",
+          isCameraOff: true,
+          canFlipCamera: true,
+        })}
+      />,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Flip camera" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .toBeInTheDocument();
   });
 
   test("local video fills its PiP box", async () => {

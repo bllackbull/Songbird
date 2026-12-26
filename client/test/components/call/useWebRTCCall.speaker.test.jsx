@@ -46,6 +46,64 @@ describe("useWebRTCCall speaker toggle", () => {
   });
 });
 
+function CameraSpeakerHarness() {
+  const realtimeSenderRef = useRef(() => true);
+  const {
+    callState,
+    isCameraOff,
+    isSpeakerOn,
+    acceptCall,
+    toggleCamera,
+    toggleSpeaker,
+    handleSignal,
+  } = useWebRTCCall({ realtimeSenderRef });
+  return (
+    <div>
+      <p data-testid="call-state">{callState}</p>
+      <p data-testid="is-camera-off">{String(isCameraOff)}</p>
+      <button type="button" onClick={() => handleSignal({ type: "call:incoming", chatId: "c1", callType: "voice" })}>
+        simulate incoming
+      </button>
+      <button type="button" onClick={acceptCall}>
+        accept
+      </button>
+      <button type="button" onClick={toggleSpeaker}>
+        {isSpeakerOn ? "speaker on" : "speaker off"}
+      </button>
+      <button type="button" onClick={toggleCamera}>
+        toggle camera
+      </button>
+    </div>
+  );
+}
+
+describe("useWebRTCCall speaker on camera open", () => {
+  test("opening the camera forces speaker back on", async () => {
+    vi.spyOn(navigator.mediaDevices, "getUserMedia").mockImplementation(
+      async (constraints = {}) => {
+        if (constraints?.video) {
+          return document.createElement("canvas").captureStream();
+        }
+        return new MediaStream();
+      },
+    );
+    render(<CameraSpeakerHarness />);
+    await userEvent.click(page.getByRole("button", { name: "simulate incoming" }));
+    await userEvent.click(page.getByRole("button", { name: "accept" }));
+    await expect.element(page.getByTestId("call-state")).toHaveTextContent("connected");
+    await expect.element(page.getByTestId("is-camera-off")).toHaveTextContent("true");
+
+    // Speaker off while the camera is off...
+    await userEvent.click(page.getByRole("button", { name: "speaker on" }));
+    await expect.element(page.getByRole("button", { name: "speaker off" })).toBeInTheDocument();
+
+    // ...opening the camera forces it back on.
+    await userEvent.click(page.getByRole("button", { name: "toggle camera" }));
+    await expect.element(page.getByTestId("is-camera-off")).toHaveTextContent("false");
+    await expect.element(page.getByRole("button", { name: "speaker on" })).toBeInTheDocument();
+  });
+});
+
 function MediaIntegrityHarness() {
   const realtimeSenderRef = useRef(() => true);
   const {

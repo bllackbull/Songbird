@@ -841,6 +841,11 @@ export function useWebRTCCall({ realtimeSenderRef } = {}) {
     if (chatId) await postSignal("end", { chatId });
   }, [postSignal, beginCallExit]);
 
+  // Opening the camera implies speakerphone: force speaker on at that moment.
+  useEffect(() => {
+    if (!isCameraOff) setIsSpeakerOn(true);
+  }, [isCameraOff]);
+
   const toggleMute = useCallback(() => {
     if (!localStreamRef.current) return;
     localStreamRef.current.getAudioTracks().forEach((track) => {

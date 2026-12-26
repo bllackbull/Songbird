@@ -498,19 +498,34 @@ export const CallScreen = memo(function CallScreen({
   );
   const secondaryControls = (
     <>
-      <button
-        type="button"
-        onClick={onToggleSpeaker}
-        disabled={isEnding}
-        className={`flex h-16 w-16 items-center justify-center rounded-full transition ${controlState} ${
-          isSpeakerOn
-            ? "bg-white/10 text-white hover:bg-white/20"
-            : "bg-white text-gray-500 hover:bg-white/90"
-        }`}
-        aria-label={isSpeakerOn ? "Turn speaker off" : "Turn speaker on"}
-      >
-        {isSpeakerOn ? <Volume2 size={26} /> : <VolumeX size={26} />}
-      </button>
+      {/* While the camera is open (and flipping is possible), the flip
+          button takes the speaker button's slot; opening the camera has
+          already forced speaker on in the hook. */}
+      {canFlipCamera && !isCameraOff ? (
+        <button
+          type="button"
+          onClick={onFlipCamera}
+          disabled={isEnding}
+          className={`flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 ${controlState}`}
+          aria-label="Flip camera"
+        >
+          <SwitchCamera size={26} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onToggleSpeaker}
+          disabled={isEnding}
+          className={`flex h-16 w-16 items-center justify-center rounded-full transition ${controlState} ${
+            isSpeakerOn
+              ? "bg-white/10 text-white hover:bg-white/20"
+              : "bg-white text-gray-500 hover:bg-white/90"
+          }`}
+          aria-label={isSpeakerOn ? "Turn speaker off" : "Turn speaker on"}
+        >
+          {isSpeakerOn ? <Volume2 size={26} /> : <VolumeX size={26} />}
+        </button>
+      )}
 
       <button
         type="button"
@@ -818,16 +833,6 @@ export const CallScreen = memo(function CallScreen({
                   : "h-full w-full rounded-2xl object-contain"
               }
             />
-            {canFlipCamera && !isStageFullscreen ? (
-              <button
-                type="button"
-                onClick={onFlipCamera}
-                className="pointer-events-auto absolute right-3 top-3 z-10 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
-                aria-label="Flip camera"
-              >
-                <SwitchCamera size={20} />
-              </button>
-            ) : null}
           </div>
           {canFullscreenShare ? (
             // Matches the letterboxed picture so the button sits on its corner.
