@@ -82,28 +82,28 @@ describe("CallScreen controls layout", () => {
       expect(buttonLabels()).toEqual(["Accept call", "Reject call"]);
     });
 
-    test("identity block is vertically centered on mobile and buttons share the connected call's bottom row", async () => {
+    test("identity block is vertically centered and buttons share the connected call's bottom row", async () => {
       render(<CallScreen {...makeProps()} />);
       await expect
         .element(page.getByRole("button", { name: "Accept call" }))
         .toBeInTheDocument();
 
-      // Identity column fills the available height and centers its content
-      // on mobile (desktop restores the top placement via md: classes).
+      // Identity column fills the available height and centers its content;
+      // the 54px top padding shifts that center down to the midpoint
+      // between the top row (54px) and the controls.
       const heading = page.getByRole("heading", { name: "Alice" }).element();
       let node = heading;
       while (node && !node.className.includes("flex-1")) node = node.parentElement;
       expect(node).not.toBeNull();
       expect(node.className).toContain("justify-center");
-      expect(node.className).toContain("md:justify-start");
+      expect(node.className).toContain("pt-[54px]");
 
-      // Controls sit at pb-8 on mobile — the same bottom distance as the
-      // connected End call button (desktop keeps md:pb-12).
+      // Controls sit at pb-8 — the same bottom distance as the
+      // connected End call button.
       const controls = page
         .getByRole("button", { name: "Accept call" })
         .element().parentElement.parentElement;
       expect(controls.className).toContain("pb-8");
-      expect(controls.className).toContain("md:pb-12");
       expect(controls.className).not.toContain("pb-48");
     });
 
@@ -114,6 +114,27 @@ describe("CallScreen controls layout", () => {
       expect(props.onAccept).toHaveBeenCalledTimes(1);
       await userEvent.click(page.getByRole("button", { name: "Reject call" }));
       expect(props.onReject).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("calling (outgoing call)", () => {
+    test("identity block is vertically centered like ringing and End button sits on the same bottom row", async () => {
+      render(<CallScreen {...makeProps({ callState: "calling" })} />);
+      await expect
+        .element(page.getByRole("button", { name: "End call" }))
+        .toBeInTheDocument();
+
+      const heading = page.getByRole("heading", { name: "Alice" }).element();
+      let node = heading;
+      while (node && !node.className.includes("flex-1")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
+      expect(node.className).toContain("pt-[54px]");
+
+      let controls = page.getByRole("button", { name: "End call" }).element();
+      while (controls && !controls.className.includes("pb-8")) controls = controls.parentElement;
+      expect(controls).not.toBeNull();
+      expect(controls.className).not.toContain("pb-48");
     });
   });
 
