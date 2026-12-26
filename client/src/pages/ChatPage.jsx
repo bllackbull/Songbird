@@ -3110,23 +3110,37 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       (canCurrentUserEditGroup || Boolean(Number(activeChat?.allow_member_invites || 0))),
   );
 
+  // Prefer the active DM/secret chat with this peer (so a call started from
+  // a secret chat logs there), then any regular DM, then a secret chat.
+  const resolveCallChatId = useCallback(
+    (target) => {
+      const hasTarget = (c) =>
+        (c?.members || []).some(
+          (m) =>
+            String(m.username || "").toLowerCase() ===
+            String(target.username).toLowerCase(),
+        );
+      const active =
+        activeChat &&
+        (activeChat.type === "dm" || activeChat.type === "secret_dm") &&
+        hasTarget(activeChat)
+          ? activeChat
+          : null;
+      if (active) return active.id;
+      const dm = chats.find((c) => c.type === "dm" && hasTarget(c));
+      if (dm) return dm.id;
+      const secret = chats.find((c) => c.type === "secret_dm" && hasTarget(c));
+      return secret?.id || activeChatId;
+    },
+    [activeChat, activeChatId, chats],
+  );
+
   const handleProfileStartVoiceCall = useCallback((peer) => {
     if (callState !== "idle") return;
     const target = peer || profileTargetUser || activeHeaderPeer;
     if (!target?.username || target?.isDeleted) return;
     if (!isCallSupported()) return;
-    const dmChat =
-      (activeChat?.type === "dm" ? activeChat : null) ||
-      chats.find(
-        (c) =>
-          c.type === "dm" &&
-          (c.members || []).some(
-            (m) =>
-              String(m.username).toLowerCase() ===
-              String(target.username).toLowerCase(),
-          ),
-      );
-    const targetChatId = dmChat?.id || activeChatId;
+    const targetChatId = resolveCallChatId(target);
     if (!targetChatId) return;
     startCall({
       chatId: targetChatId,
@@ -3138,25 +3152,14 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       calleeRole: target.user_role || target.role,
       type: "voice",
     });
-  }, [activeChat, activeChatId, activeHeaderPeer, callState, chats, profileTargetUser, startCall]);
+  }, [activeHeaderPeer, callState, profileTargetUser, resolveCallChatId, startCall]);
 
   const handleProfileStartVideoCall = useCallback((peer) => {
     if (callState !== "idle") return;
     const target = peer || profileTargetUser || activeHeaderPeer;
     if (!target?.username || target?.isDeleted) return;
     if (!isCallSupported()) return;
-    const dmChat =
-      (activeChat?.type === "dm" ? activeChat : null) ||
-      chats.find(
-        (c) =>
-          c.type === "dm" &&
-          (c.members || []).some(
-            (m) =>
-              String(m.username).toLowerCase() ===
-              String(target.username).toLowerCase(),
-          ),
-      );
-    const targetChatId = dmChat?.id || activeChatId;
+    const targetChatId = resolveCallChatId(target);
     if (!targetChatId) return;
     startCall({
       chatId: targetChatId,
@@ -3168,7 +3171,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       calleeRole: target.user_role || target.role,
       type: "video",
     });
-  }, [activeChat, activeChatId, activeHeaderPeer, callState, chats, profileTargetUser, startCall]);
+  }, [activeHeaderPeer, callState, profileTargetUser, resolveCallChatId, startCall]);
 
   const loadCalls = useCallback(async () => {
     if (!user?.username) return;
@@ -8147,6 +8150,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
             onStartSecretChat={handleStartSecretChat}
             onStartSecretChatError={profileStartSecretError}
             keyPicture={isActiveSecretChat ? activeSecretKeys.record?.keyPicture : null}
+            secretChatState={secretChatState}
           />
         </Suspense>
       ) : null}

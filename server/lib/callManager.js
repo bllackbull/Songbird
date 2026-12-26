@@ -211,7 +211,7 @@ export function createCallManager(deps) {
     if (!chat) {
       return { status: 404, error: "Chat not found" };
     }
-    if (chat.type !== "dm") {
+    if (chat.type !== "dm" && chat.type !== "secret_dm") {
       return {
         status: 400,
         error: "Calls are only supported in direct messages",

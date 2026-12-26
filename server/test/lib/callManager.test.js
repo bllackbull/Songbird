@@ -302,6 +302,28 @@ describe("callManager", () => {
       });
     });
 
+    it("allows calls in secret_dm chats and writes the call log there", async () => {
+      const secretChatId = "44444444-4444-4444-8444-444444444444";
+      const createCallMessage = vi.fn(() => "msg-secret");
+      const secretManager = createCallManager({
+        ...mockDeps,
+        findChatById: vi.fn(() => ({ id: secretChatId, type: "secret_dm" })),
+        createCallMessage,
+      });
+      const res = await secretManager.startCall({
+        user: callerUser,
+        chatId: secretChatId,
+        type: "voice",
+      });
+      expect(res.status).toBe(200);
+      expect(res.call.chatId).toBe(secretChatId);
+      expect(createCallMessage).toHaveBeenCalledWith(
+        secretChatId,
+        callerUser.id,
+        "[[call:voice:outgoing]]",
+      );
+    });
+
     it("rejects starting a call if one is already active in the chat", async () => {
       await callManager.startCall({
         user: callerUser,
