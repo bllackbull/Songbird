@@ -46,6 +46,12 @@ const browserOptimizeInclude = [
   "react/jsx-runtime",
   "react-dom",
   "react-dom/client",
+  // Imported by utils/markdown.js (message rendering): discovering these
+  // mid-run re-optimizes and reloads the next Firefox iframe, which then
+  // fails to connect within 60s.
+  "dompurify",
+  "marked",
+  "highlight.js/lib/common",
 ];
 
 export default defineConfig({
