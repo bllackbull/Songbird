@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import request from "supertest";
 import { makeApp, makeUserStore } from "../helpers/makeApp.js";
 
@@ -216,6 +216,29 @@ describe("secret chat handshake and message API", () => {
     });
   });
 
+  test("pushes the recipient when a secret chat is opened with them", async () => {
+    const ctx = makeContext();
+    const res = await createSecretChat(ctx);
+    expect(res.status).toBe(200);
+
+    await ctx.pushCalled;
+    expect(ctx.pushes).toEqual([
+      {
+        recipients: [BOB_ID],
+        payload: {
+          title: "Alice",
+          body: "Requested to start a secret chat with you",
+          data: { chatId: CHAT_ID, url: `/chat?chat=${CHAT_ID}` },
+        },
+      },
+    ]);
+
+    // Accepting does not push (start-only scope).
+    const accepted = await acceptSecretChat(ctx);
+    expect(accepted.status).toBe(200);
+    expect(ctx.pushes).toHaveLength(1);
+  });
+
   test("rejects a message send before the chat is accepted", async () => {
     const ctx = makeContext();
     await createSecretChat(ctx);
@@ -302,11 +325,11 @@ describe("secret chat handshake and message API", () => {
     const res = await sendMessage(ctx);
     expect(res.status).toBe(200);
 
-    await ctx.pushCalled;
-    expect(ctx.pushes).toHaveLength(1);
-    expect(ctx.pushes[0].payload.title).toBe("Alice");
-    expect(ctx.pushes[0].payload.body).toBe("New message");
-    expect(ctx.pushes[0].payload.data).toEqual({ chatId: CHAT_ID });
+    // pushes[0] is the secret-chat-opened push from createSecretChat above.
+    await vi.waitFor(() => expect(ctx.pushes).toHaveLength(2));
+    expect(ctx.pushes[1].payload.title).toBe("Alice");
+    expect(ctx.pushes[1].payload.body).toBe("New message");
+    expect(ctx.pushes[1].payload.data).toEqual({ chatId: CHAT_ID });
   });
 
   test("a member can discard an active secret chat and sends are then rejected", async () => {

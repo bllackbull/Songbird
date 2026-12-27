@@ -13,6 +13,7 @@ import {
   clearSavedSessionUser,
   fetchSessionUser,
 } from './utils/sessionStorage.js'
+import { consumeOpenChatUrlParam } from './utils/chatPageConstants.js'
 
 const API_BASE = ''
 const AUTH_REDIRECT_KEY = 'songbird-auth-redirect'
@@ -147,7 +148,11 @@ export default function App() {
     if (stored === 'dark') return true
     return resolveAutoThemeIsDark()
   })
-  const [route, setRoute] = useState(() => getRoute(window.location.pathname))
+  const [route, setRoute] = useState(() => {
+    // Before ChatPage mounts, so its OPEN_CHAT_ID_KEY restore picks it up.
+    consumeOpenChatUrlParam()
+    return getRoute(window.location.pathname)
+  })
   const [inviteToken, setInviteToken] = useState(() =>
     getInviteToken(window.location.pathname),
   )

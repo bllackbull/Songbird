@@ -49,6 +49,7 @@ export function registerSecretChatRoutes(app, deps) {
     listChatsForUser,
     requireSession,
     requireSessionUsernameMatch,
+    sendPushNotificationToUsers,
   } = deps;
 
   const deletionService = createDeletionService({
@@ -109,6 +110,17 @@ export function registerSecretChatRoutes(app, deps) {
       chatId,
       state: "pending",
     });
+    if (typeof sendPushNotificationToUsers === "function") {
+      void (async () => {
+        try {
+          await sendPushNotificationToUsers([target.id], {
+            title: session.nickname || session.username,
+            body: "Requested to start a secret chat with you",
+            data: { chatId, url: `/chat?chat=${chatId}` },
+          });
+        } catch (_) {}
+      })();
+    }
     return res.json({ id: chatId, state: "pending" });
   });
 
