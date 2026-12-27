@@ -316,7 +316,7 @@ export const SETTING_DEFS = [
     type: TYPE_STRING,
     label: "Telegram proxy",
     description:
-      "Proxy URL for the Telegram MTProto connection (http/https/socks4/socks5/mtproxy).",
+      "Proxy URL for the Telegram MTProto connection (http/https/socks4/socks5/mtproxy/webproxy).",
     group: "proxy",
     envKey: ["REMOTE_CHANNEL_TELEGRAM_PROXY_URL", "REMOTE_CHANNEL_PROXY_URL"],
     defaultVal: "",

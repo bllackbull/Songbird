@@ -32,7 +32,7 @@ To mirror from a Telegram channel, Telegram API credentials are required.
 
 ### 1. Create Telegram credentials
 
-Create a [Telegram app](https://my.telegram.org/apps) so you have an API ID and API hash ready. If your server needs a proxy to reach Telegram, have that URL ready too. Supported schemes are `http://`, `https://`, `socks4://`, `socks5://`, and `mtproxy://`.
+Create a [Telegram app](https://my.telegram.org/apps) so you have an API ID and API hash ready. If your server needs a proxy to reach Telegram, have that URL ready too. Supported schemes are `http://`, `https://`, `socks4://`, `socks5://` , `mtproxy://` and `tg://webproxy?...`.
 
 :::warning
 
