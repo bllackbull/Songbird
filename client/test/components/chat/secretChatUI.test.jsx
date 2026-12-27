@@ -338,6 +338,60 @@ describe("secret chat UI states and restrictions", () => {
     expect(page.getByRole("button", { name: "Accept" }).elements().length).toBe(0);
   });
 
+  test("switching sidebar tabs does not reload the open secret chat", async () => {
+    await page.viewport(1280, 800);
+    const envelope = await encryptSecretMessage(keys.epochKey, "tab switch sentinel", 0);
+    const api = stubApi({
+      serverMessages: [
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          chat_id: CHAT_ID,
+          username: "bob",
+          user_id: PEER.id,
+          body: envelope,
+          created_at: "2026-12-07T10:01:00.000Z",
+        },
+      ],
+    });
+    await seedRecord(keys);
+    await openSecretChat();
+
+    const message = page.getByText("tab switch sentinel");
+    await expect.element(message).toBeInTheDocument();
+    // Let the initial (and any silent) load settle, then snapshot.
+    await vi.waitFor(
+      () => {
+        expect(
+          api.fetchMock.mock.calls.filter(([url]) =>
+            String(url).includes("/api/messages"),
+          ).length,
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 5000, interval: 50 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const messageFetches = () =>
+      api.fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes("/api/messages"),
+      ).length;
+    const settledFetches = messageFetches();
+    const messageNode = message.elements()[0];
+    const composerNode = page.getByPlaceholder("Type a message").elements()[0];
+
+    await page.getByRole("button", { name: "User menu" }).click();
+    await page.getByRole("menuitem", { name: "Calls" }).click();
+    await expect.element(page.getByRole("heading", { name: "Calls" })).toBeInTheDocument();
+
+    await page.getByRole("button", { name: "User menu" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await expect.element(page.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+
+    // Same open chat: no reload, timeline/composer nodes must not remount.
+    expect(messageFetches()).toBe(settledFetches);
+    expect(page.getByText("tab switch sentinel").elements()[0]).toBe(messageNode);
+    expect(page.getByPlaceholder("Type a message").elements()[0]).toBe(composerNode);
+  });
+
   test("empty secret timeline chip reads End to End Encrypted", async () => {
     stubApi();
     await seedRecord(keys);

@@ -1839,7 +1839,9 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       }
         void (async () => {
           // If we have cached messages, always show them immediately
-          const shouldFetchSilently = hasCachedMessages && sseConnected;
+          // Cached messages are already on screen: refresh silently regardless
+          // of realtime state, otherwise a disconnected SSE flashes skeleton.
+          const shouldFetchSilently = hasCachedMessages;
           const shouldFetchInitial =
             !shouldFetchSilently &&
             (openingUnreadCountRef.current > 0 || !cached || !sseConnected || !hasCachedMessages);
@@ -1876,7 +1878,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         }
       })();
     }
-  }, [user, activeChatId, isMobileViewport, mobileTab]);
+  }, [user?.username, activeChatId]);
 
   useEffect(() => {
     if (!activeChatId) {
