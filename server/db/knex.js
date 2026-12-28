@@ -4,6 +4,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { parse as parsePgConnectionString } from "pg-connection-string";
+import { startPgProxyRelay } from "../lib/pgProxy.js";
+
+// Injected by server/index.js once settings are importable (avoids a
+// knex → appSettings → knex import cycle). Called per relay connection as
+// resolver(targetUrl) → proxy URL string | null.
+let databaseProxyResolver = null;
+export function setDatabaseProxyResolver(fn) {
+  databaseProxyResolver = typeof fn === "function" ? fn : null;
+}
+
+function isLoopbackOrInternalHost(host) {
+  const h = String(host || "").trim().toLowerCase();
+  return !h || h === "localhost" || h.startsWith("127.") || h === "::1"
+    || h.endsWith(".internal") || h.endsWith(".local");
+}
 
 // node-pg returns BIGINT (int8) columns as strings by default, but "0" is
 // truthy in JS, which breaks flag checks (e.g. users.banned, users.verified)
@@ -48,9 +64,35 @@ export function createKnexInstance() {
           : false,
     };
 
+    // Remote Postgres goes through a loopback relay (lib/pgProxy.js) that
+    // resolves the database proxy per connection. Local targets and the
+    // no-resolver case keep the exact existing connection path.
+    let effectiveConnection = connection;
+    if (connection) {
+      const parsed = typeof connection === "string"
+        ? parsePgConnectionString(connection)
+        : connection;
+      const targetHost = String(parsed.host || "");
+      const targetPort = Number(parsed.port) || 5432;
+      if (!isLoopbackOrInternalHost(targetHost)) {
+        const relayPort = Number(process.env.DATABASE_PROXY_RELAY_PORT) || 15433;
+        startPgProxyRelay(
+          () => (databaseProxyResolver
+            ? databaseProxyResolver(`postgres://${targetHost}:${targetPort}`)
+            : null),
+          targetHost,
+          targetPort,
+          relayPort,
+        );
+        effectiveConnection = typeof connection === "string"
+          ? { ...parsed, host: "127.0.0.1", port: relayPort }
+          : { ...connection, host: "127.0.0.1", port: relayPort };
+      }
+    }
+
     return knex({
       client: "pg",
-      connection,
+      connection: effectiveConnection,
       pool: {
         min: Number(process.env.DB_POOL_MIN || 2),
         max: Number(process.env.DB_POOL_MAX || 10),

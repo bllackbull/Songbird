@@ -12,6 +12,7 @@ import path from "node:path";
 import multer from "multer";
 import { execFile } from "node:child_process";
 import { checkTurnHealth } from "../lib/turnHealth.js";
+import { fetchViaProxy, describeProxy, PROXY_SERVICES, isBypassHost } from "../lib/outboundProxy.js";
 import { getTurnMode } from "../lib/turnConfig.js";
 
 // Recursive uploads sizing is expensive; serve a short-lived cache so dashboard
@@ -503,7 +504,8 @@ function registerAdminPanelRoutes(app, deps) {
   let servicesCache = { data: null, fetchedAt: 0 };
 
   app.get("/api/admin/services", async (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const session = requireAdmin(req, res);
+    if (!session) return;
     const now = Date.now();
     if (servicesCache.data && now - servicesCache.fetchedAt < SERVICES_CACHE_TTL_MS) {
       return res.json(servicesCache.data);
@@ -517,7 +519,7 @@ function registerAdminPanelRoutes(app, deps) {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3000);
-        const response = await fetch(`${workerBaseUrl}/health`, { signal: controller.signal });
+        const response = await fetchViaProxy("worker", `${workerBaseUrl}/health`, { signal: controller.signal });
         clearTimeout(timer);
         const body = await response.json().catch(() => ({}));
         mediaWorker = {
@@ -591,7 +593,20 @@ function registerAdminPanelRoutes(app, deps) {
     const dbClient = ["postgres", "postgresql", "pg"].includes(rawDbClient)
       ? "postgres"
       : "sqlite3";
-    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null };
+    let dbHost = "";
+    const dbConn = dbConfig?.connection;
+    if (typeof dbConn === "string") {
+      try { dbHost = new URL(dbConn).hostname; } catch { /* ignore */ }
+    } else if (dbConn && typeof dbConn === "object") {
+      dbHost = String(dbConn.host || "");
+    }
+    if (!dbHost) dbHost = String(dbConfig?.host || process.env.POSTGRES_HOST || "");
+    if (!dbHost) {
+      const urlStr = process.env.POSTGRES_URL || process.env.DATABASE_URL || "";
+      if (urlStr) { try { dbHost = new URL(urlStr).hostname; } catch { /* ignore */ } }
+    }
+    const databaseRemote = dbClient === "postgres" && Boolean(dbHost) && !isBypassHost(dbHost);
+    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null, remote: databaseRemote };
     if (typeof adminGetRow === "function") {
       const started = Date.now();
       const timeout = new Promise((_, reject) => {
@@ -611,6 +626,7 @@ function registerAdminPanelRoutes(app, deps) {
           configured: true,
           reachable: true,
           latencyMs: Date.now() - started,
+          remote: databaseRemote,
         };
       } catch {
         database = {
@@ -618,6 +634,7 @@ function registerAdminPanelRoutes(app, deps) {
           configured: true,
           reachable: false,
           latencyMs: Date.now() - started,
+          remote: databaseRemote,
         };
       }
     }
@@ -641,16 +658,50 @@ function registerAdminPanelRoutes(app, deps) {
     } catch {
       turn = { configured: true, managed: false, reachable: false, latencyMs: null, enabled: turnEnabled };
     }
+    let pushSubscriptionCount = null;
+    if (typeof deps.listPushSubscriptionsByUserIds === "function" && session?.id) {
+      try {
+        const subs = await resolveMaybePromise(deps.listPushSubscriptionsByUserIds([session.id]));
+        pushSubscriptionCount = Array.isArray(subs) ? subs.length : null;
+      } catch { pushSubscriptionCount = null; }
+    }
     const payload = {
       mediaWorker,
       remoteChannel,
       storage,
       database,
       turn,
+      push: { configured: Boolean(deps.PUSH_ENABLED), subscriptionCount: pushSubscriptionCount },
+      proxies: Object.fromEntries(
+        Object.keys(PROXY_SERVICES).map((name) => [name, describeProxy(name, getSetting)]),
+      ),
       fetchedAt: new Date().toISOString(),
     };
     servicesCache = { data: payload, fetchedAt: now };
     return res.json(payload);
+  });
+
+  // ─── Push test — send a test notification to the acting admin's devices ──
+  app.post("/api/admin/push/test", async (req, res) => {
+    const session = requireAdmin(req, res);
+    if (!session) return;
+    if (!deps.PUSH_ENABLED) {
+      return res.status(409).json({ error: "Push notifications are not configured." });
+    }
+    if (typeof deps.sendPushNotificationToUsers !== "function") {
+      return res.status(409).json({ error: "Push notifications are not configured." });
+    }
+    try {
+      const delivered = Number(await resolveMaybePromise(
+        deps.sendPushNotificationToUsers([session.id], { title: "Songbird", body: "Test notification" }),
+      )) || 0;
+      if (!delivered) {
+        return res.status(409).json({ error: "No subscribed devices for this account." });
+      }
+      return res.json({ ok: true, deliveredTo: delivered });
+    } catch {
+      return res.status(502).json({ error: "Test notification failed." });
+    }
   });
 
   // ─── Secrets — owner-only read-only values ─────────────────────────────────

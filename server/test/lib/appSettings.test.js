@@ -134,7 +134,54 @@ describe("validateSetting — string settings", () => {
   });
 
   test("accepts a string of exactly 2000 characters", () => {
-    const result = validateSetting("PUSH_PROXY_URL", "x".repeat(2000));
+    // Task 1 ruling: value must also be a syntactically valid proxy URL
+    // (protocol validation), so pad a valid URL instead of bare "x"s.
+    const result = validateSetting(
+      "PUSH_PROXY_URL",
+      "http://h/" + "x".repeat(1991),
+    );
     expect(result.valid).toBe(true);
+  });
+});
+
+describe("validateSetting — proxy URLs and modes", () => {
+  test("global proxy accepts socks5", () => {
+    const result = validateSetting("OUTBOUND_PROXY_URL", "socks5://proxy.example.com:1080");
+    expect(result.valid).toBe(true);
+  });
+
+  test("global proxy rejects mtproxy (Telegram-only format)", () => {
+    const result = validateSetting("OUTBOUND_PROXY_URL", "mtproxy://proxy.example.com:443");
+    expect(result.valid).toBe(false);
+    expect(result.error).toMatch(/invalid proxy url/i);
+  });
+
+  test("global proxy rejects a non-URL value", () => {
+    const result = validateSetting("OUTBOUND_PROXY_URL", "not a url");
+    expect(result.valid).toBe(false);
+  });
+
+  test("telegram proxy still accepts mtproxy", () => {
+    const result = validateSetting("REMOTE_CHANNEL_TELEGRAM_PROXY_URL", "mtproxy://proxy.example.com:443");
+    expect(result.valid).toBe(true);
+  });
+
+  test("socks4 is rejected for global and fetch-client proxies, allowed for push", () => {
+    // undici ProxyAgent (fetch dispatcher) supports socks5 only; socks4 would
+    // silently fall back to direct egress.
+    expect(validateSetting("OUTBOUND_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
+    expect(validateSetting("WORKER_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
+    expect(validateSetting("TURN_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
+    expect(validateSetting("REMOTE_CHANNEL_SONGBIRD_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
+    expect(validateSetting("PUSH_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
+    expect(validateSetting("STORAGE_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
+    expect(validateSetting("DATABASE_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
+  });
+
+  test("proxy mode accepts inherit/direct/custom and rejects others", () => {
+    for (const mode of ["inherit", "direct", "custom"]) {
+      expect(validateSetting("WORKER_PROXY_MODE", mode).valid).toBe(true);
+    }
+    expect(validateSetting("WORKER_PROXY_MODE", "bogus").valid).toBe(false);
   });
 });

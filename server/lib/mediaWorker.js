@@ -1,4 +1,5 @@
 import { readEnvBool } from "../settings/env.js";
+import { fetchViaProxy } from "./outboundProxy.js";
 
 async function sendTranscodeRequest(workerUrl, payload, webhookSecret, fetchImpl) {
   if (!workerUrl) return false;
@@ -71,13 +72,15 @@ export async function dispatchMediaWorkerJob({
   uploadUrl = null,
   thumbUploadUrl = null,
   storageConfig = null,
-  fetchImpl = globalThis.fetch,
+  fetchImpl,
   transcodeVideos,
   transcodeVideosToH264,
   transcodeEnabled,
   getSetting,
 }) {
   if (!fileId) return false;
+  // No injected fetch (tests) → real fetch through the worker proxy resolver (loopback bypasses).
+  if (!fetchImpl) fetchImpl = (url, options) => fetchViaProxy("worker", url, options);
 
   const isTranscodeEnabled = () => {
     if (typeof transcodeEnabled === "boolean") return transcodeEnabled;

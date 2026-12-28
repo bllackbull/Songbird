@@ -4,8 +4,8 @@ import net from "node:net";
 import tls from "node:tls";
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
-import { ProxyAgent } from "undici";
 import { getSetting } from "./appSettings.js";
+import { resolveProxyUrl, getFetchDispatcher } from "./outboundProxy.js";
 
 import { isValidUuid } from "./uuidUtils.js";
 import { markEncryptedFileRecord } from "./storageEncryption.js";
@@ -13,33 +13,19 @@ import { markEncryptedFileRecord } from "./storageEncryption.js";
 // ─── Songbird outbound proxy ──────────────────────────────────────────────────
 // Applied per-fetch-call (no persistent connection to bake it into), so this
 // reads the live setting on every call instead of a value captured at startup.
-
-let cachedProxyUrl = "";
-let cachedDispatcher;
-
-function getSongbirdProxyDispatcher() {
-  const proxyUrl = String(getSetting("REMOTE_CHANNEL_SONGBIRD_PROXY_URL") || "").trim();
-  if (!proxyUrl) return undefined;
-  if (proxyUrl !== cachedProxyUrl) {
-    cachedProxyUrl = proxyUrl;
-    try {
-      cachedDispatcher = new ProxyAgent(proxyUrl);
-    } catch {
-      cachedDispatcher = undefined;
-    }
-  }
-  return cachedDispatcher;
-}
+// Resolution (custom/inherit/direct + bypass) lives in outboundProxy.js.
 
 async function songbirdFetch(url, options = {}) {
   // SSRF guard: validate the resolved address at every hop, not just the
   // hostname text. fetch() follows redirects by default, so drive them manually.
   // codeql[js/ssrf] - assertPublicUrl() validates resolved DNS and each redirect;
   //                   allowlist not applicable for open server federation.
-  const dispatcher = getSongbirdProxyDispatcher();
-  const baseOptions = dispatcher ? { ...options, dispatcher } : options;
   let currentUrl = String(url);
   for (let hop = 0; hop <= 5; hop += 1) {
+    const dispatcher = getFetchDispatcher(
+      resolveProxyUrl("songbirdRemote", currentUrl, getSetting),
+    );
+    const baseOptions = dispatcher ? { ...options, dispatcher } : options;
     await assertPublicUrl(currentUrl);
     const res = await fetch(currentUrl, { ...baseOptions, redirect: "manual" });
     if (res.status < 300 || res.status > 399) return res;
