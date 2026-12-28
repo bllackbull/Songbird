@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Close } from "../../../icons/lucide.js";
 import { NotificationsSettingsPanel } from "../panels/NotificationsSettingsPanel.jsx";
 
@@ -13,12 +14,13 @@ export function NotificationsSettingsModal({
   debugLine = "",
 }) {
   if (!open) return null;
+  if (typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-6">
-      <div className="w-full max-w-sm rounded-3xl border border-emerald-100/70 bg-white p-6 shadow-xl dark:border-emerald-500/30 dark:bg-slate-950">
+      <div role="dialog" aria-modal="true" aria-labelledby="notifications-settings-modal-title" className="w-full max-w-sm rounded-3xl border border-emerald-100/70 bg-white p-6 shadow-xl dark:border-emerald-500/30 dark:bg-slate-950">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-emerald-800 dark:text-emerald-200">
+          <h3 id="notifications-settings-modal-title" className="text-base font-semibold text-emerald-800 dark:text-emerald-200">
             Notifications
           </h3>
           <button
@@ -53,6 +55,7 @@ export function NotificationsSettingsModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

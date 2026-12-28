@@ -40,4 +40,20 @@ describe("GroupInviteLinkModal", () => {
     const description = page.getByText(/join your channel/i);
     await expect.element(description).toBeInTheDocument();
   });
+
+  test("portals the overlay to document.body so it covers the safe-area fills", async () => {
+    render(
+      <div style={{ position: "relative", zIndex: 20 }}>
+        <GroupInviteLinkModal
+          open={true}
+          inviteLink="https://example.com/join/group123"
+          onClose={() => {}}
+        />
+      </div>,
+    );
+
+    const dialog = page.getByRole("dialog", { name: /group created/i });
+    await expect.element(dialog).toBeInTheDocument();
+    expect(dialog.element().parentElement.parentElement).toBe(document.body);
+  });
 });
