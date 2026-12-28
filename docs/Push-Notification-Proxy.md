@@ -6,7 +6,7 @@ You can either set it via [admin panel](#set-via-admin-panel) or in your [`.env`
 
 ## Set via admin panel
 
-In [admin panel](./Admin-Panel.md), navigate to settings tab and enable "Push notification proxy" and enter your proxy url in the "Proxy URL" field:
+In [admin panel](./Admin-Panel.md), navigate to the Services tab, open the Proxy editor on the "Push notifications" row, choose Custom mode, and enter your proxy url:
 
 ```
 http://your-proxy-server:3128
