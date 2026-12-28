@@ -1,8 +1,8 @@
 /**
- * TURN server card tests for the admin ServicesTab.
+ * TURN server row tests for the admin ServicesTab.
  *
- * The card opens the setup modal (even when unconfigured), and shows an
- * "environment" badge when TURN values are set in .env.
+ * Edit opens the setup modal (even when unconfigured), and the row shows
+ * an "environment" badge when TURN values are set in .env.
  */
 import { describe, test, expect, vi, afterEach } from "vitest";
 import { render } from "vitest-browser-react";
@@ -16,6 +16,8 @@ function makeData(turn) {
     storage: { driver: "local", reachable: true, latencyMs: 3 },
     database: { client: "sqlite3", configured: false },
     turn,
+    push: { configured: false, subscriptionCount: null },
+    proxies: {},
   };
 }
 
@@ -47,8 +49,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ServicesTab TURN server card", () => {
-  test("unconfigured card opens the setup modal when clicked", async () => {
+describe("ServicesTab TURN server row", () => {
+  test("unconfigured row Edit opens the setup modal", async () => {
     mockFetch();
     render(
       <ServicesTab
@@ -60,19 +62,21 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).not.toBeDisabled();
+    const row = page.getByRole("group", { name: "TURN server" });
+    await expect.element(row.getByText("TURN server")).toBeInTheDocument();
+    const edit = row.getByRole("button", { name: /edit turn server/i });
+    await expect.element(edit).not.toBeDisabled();
     await expect
-      .element(card.getByText("STUN only — no TURN relay configured."))
+      .element(row.getByText("STUN only — no TURN relay configured."))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Not configured", { exact: true }))
+      .element(row.getByText("Not configured", { exact: true }))
       .toBeInTheDocument();
 
-    await userEvent.click(card);
+    await userEvent.click(edit);
+    const dialog = page.getByRole("dialog");
     await expect
-      .element(page.getByRole("button", { name: "Save" }))
+      .element(dialog.getByRole("button", { name: "Save" }))
       .toBeInTheDocument();
   });
 
@@ -89,12 +93,12 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
+    const row = page.getByRole("group", { name: "TURN server" });
     await expect
-      .element(card.getByText("Not configured", { exact: true }))
+      .element(row.getByText("Not configured", { exact: true }))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("STUN only — no TURN relay configured."))
+      .element(row.getByText("STUN only — no TURN relay configured."))
       .toBeInTheDocument();
   });
 
@@ -112,14 +116,14 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
-    await expect.element(card.getByText("environment")).toBeInTheDocument();
+    const row = page.getByRole("group", { name: "TURN server" });
+    await expect.element(row.getByText("environment")).toBeInTheDocument();
     await expect
-      .element(card.getByText("TURN settings are set in .env"))
+      .element(row.getByText("TURN settings are set in .env"))
       .toBeInTheDocument();
   });
 
-  test("configured and reachable renders an enabled TURN server card with latency", async () => {
+  test("configured and reachable renders an enabled TURN row with latency", async () => {
     render(
       <ServicesTab
         data={makeData({
@@ -130,14 +134,16 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).not.toBeDisabled();
+    const row = page.getByRole("group", { name: "TURN server" });
+    await expect.element(row.getByText("TURN server")).toBeInTheDocument();
     await expect
-      .element(card.getByText("TURN relay · 18ms"))
+      .element(row.getByRole("button", { name: /edit turn server/i }))
+      .not.toBeDisabled();
+    await expect
+      .element(row.getByText("TURN relay · 18ms"))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Active", { exact: true }))
+      .element(row.getByText("Active", { exact: true }))
       .toBeInTheDocument();
   });
 
@@ -152,18 +158,20 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).not.toBeDisabled();
+    const row = page.getByRole("group", { name: "TURN server" });
+    await expect.element(row.getByText("TURN server")).toBeInTheDocument();
     await expect
-      .element(card.getByText("Configured but unreachable."))
+      .element(row.getByRole("button", { name: /edit turn server/i }))
+      .not.toBeDisabled();
+    await expect
+      .element(row.getByText("Configured but unreachable."))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Unreachable", { exact: true }))
+      .element(row.getByText("Unreachable", { exact: true }))
       .toBeInTheDocument();
   });
 
-  test("disabled TURN card is grayed, locked, and labelled Disabled", async () => {
+  test("disabled TURN row is locked and labelled Disabled", async () => {
     mockFetch();
     render(
       <ServicesTab
@@ -176,13 +184,15 @@ describe("ServicesTab TURN server card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /turn server/i });
-    await expect.element(card).toBeDisabled();
+    const row = page.getByRole("group", { name: "TURN server" });
     await expect
-      .element(card.getByText("Disabled", { exact: true }))
+      .element(row.getByRole("button", { name: /edit turn server/i }))
+      .toBeDisabled();
+    await expect
+      .element(row.getByText("Disabled", { exact: true }))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("TURN is disabled in settings."))
+      .element(row.getByText("TURN is disabled in settings."))
       .toBeInTheDocument();
   });
 });

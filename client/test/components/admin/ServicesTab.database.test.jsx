@@ -1,9 +1,8 @@
 /**
- * Database card tests for the admin ServicesTab.
+ * Database row tests for the admin ServicesTab.
  *
- * The Database card pings PostgreSQL when one is configured and stays
- * disabled (grayed out) in SQLite mode, where there is no external
- * database to probe.
+ * The Database row pings PostgreSQL when one is configured; the proxy
+ * action stays disabled for SQLite/local databases.
  */
 import { describe, test, expect } from "vitest";
 import { render } from "vitest-browser-react";
@@ -16,11 +15,14 @@ function makeData(database) {
     remoteChannel: { enabled: false },
     storage: { driver: "local", reachable: true, latencyMs: 3 },
     database,
+    turn: { configured: false, managed: false, reachable: null, latencyMs: null, enabled: true },
+    push: { configured: false, subscriptionCount: null },
+    proxies: {},
   };
 }
 
-describe("ServicesTab database card", () => {
-  test("sqlite mode renders an active Database card with latency", async () => {
+describe("ServicesTab database row", () => {
+  test("sqlite mode renders an active Database row with latency", async () => {
     render(
       <ServicesTab
         data={makeData({
@@ -31,15 +33,20 @@ describe("ServicesTab database card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /database/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).toBeEnabled();
+    const row = page.getByRole("group", { name: "Database" });
+    await expect.element(row.getByText("Database")).toBeInTheDocument();
     await expect
-      .element(card.getByText("SQLite · local · 2ms"))
+      .element(row.getByRole("button", { name: /test database/i }))
+      .toBeEnabled();
+    await expect
+      .element(row.getByText("SQLite · local · 2ms"))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Active", { exact: true }))
+      .element(row.getByText("Active", { exact: true }))
       .toBeInTheDocument();
+    await expect
+      .element(row.getByRole("button", { name: /proxy database/i }))
+      .toBeDisabled();
   });
 
   test("unreachable sqlite reports Unreachable", async () => {
@@ -53,18 +60,16 @@ describe("ServicesTab database card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /database/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).toBeEnabled();
+    const row = page.getByRole("group", { name: "Database" });
     await expect
-      .element(card.getByText("SQLite unreachable."))
+      .element(row.getByText("SQLite unreachable."))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Unreachable", { exact: true }))
+      .element(row.getByText("Unreachable", { exact: true }))
       .toBeInTheDocument();
   });
 
-  test("postgres mode renders an enabled Database card with latency", async () => {
+  test("postgres mode renders an enabled Database row with latency", async () => {
     render(
       <ServicesTab
         data={makeData({
@@ -72,14 +77,19 @@ describe("ServicesTab database card", () => {
           configured: true,
           reachable: true,
           latencyMs: 12,
+          remote: true,
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /database/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).toBeEnabled();
+    const row = page.getByRole("group", { name: "Database" });
     await expect
-      .element(card.getByText("PostgreSQL · 12ms"))
+      .element(row.getByRole("button", { name: /test database/i }))
+      .toBeEnabled();
+    await expect
+      .element(row.getByRole("button", { name: /proxy database/i }))
+      .toBeEnabled();
+    await expect
+      .element(row.getByText("PostgreSQL · 12ms"))
       .toBeInTheDocument();
   });
 
@@ -94,12 +104,12 @@ describe("ServicesTab database card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /database/i });
+    const row = page.getByRole("group", { name: "Database" });
     await expect
-      .element(card.getByText("PostgreSQL configured but unreachable."))
+      .element(row.getByText("PostgreSQL configured but unreachable."))
       .toBeInTheDocument();
     await expect
-      .element(card.getByText("Unreachable", { exact: true }))
+      .element(row.getByText("Unreachable", { exact: true }))
       .toBeInTheDocument();
   });
 });

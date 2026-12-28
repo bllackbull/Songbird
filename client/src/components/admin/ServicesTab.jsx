@@ -1,26 +1,46 @@
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import {
   AlertCircle,
+  Bell,
   Check,
   Clapper,
   Database,
+  Globe,
+  HeartPulse,
   KeyRound,
   LoaderCircle,
   PackageOpen,
+  Pencil,
   PhoneCall,
+  Unplug,
 } from "../../icons/lucide.js";
 import { TelegramIcon } from "../../icons/BrandIcons.jsx";
 import Tooltip from "../common/Tooltip.jsx";
+import ConfirmModal from "../modals/ConfirmModal.jsx";
 import { api } from "./adminShared.js";
+import { apiFetch } from "../../api/chatApi.js";
 import { SectionHeading } from "./AdminCommon.jsx";
+import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
+import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
 import TurnSetupModal from "./TurnSetupModal.jsx";
+
+// ─── Proxy metadata (mirrors server/lib/outboundProxy.js PROXY_SERVICES) ─────
+
+const PROXY_META = {
+  telegram: { urlKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_URL", modeKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_MODE", label: "Telegram (MTProto)" },
+  songbirdRemote: { urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL", modeKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_MODE", label: "Songbird-to-Songbird" },
+  push: { urlKey: "PUSH_PROXY_URL", modeKey: "PUSH_PROXY_MODE", label: "Push notifications" },
+  storage: { urlKey: "STORAGE_PROXY_URL", modeKey: "STORAGE_PROXY_MODE", label: "Object storage" },
+  worker: { urlKey: "WORKER_PROXY_URL", modeKey: "WORKER_PROXY_MODE", label: "Media worker" },
+  turnApi: { urlKey: "TURN_PROXY_URL", modeKey: "TURN_PROXY_MODE", label: "TURN API (Cloudflare)" },
+  database: { urlKey: "DATABASE_PROXY_URL", modeKey: "DATABASE_PROXY_MODE", label: "Database" },
+};
 
 // ─── Status badge — mirrors ActionsTab ───────────────────────────────────────
 
 function StatusBadge({ status }) {
   if (!status) return null;
-  // "env" mirrors the Settings tab EnvLockBadge for env-managed values.
   if (status.type === "env") {
     return (
       <Tooltip label="Managed via environment variables">
@@ -34,88 +54,218 @@ function StatusBadge({ status }) {
     );
   }
   const { type, label } = status;
-  const cls =
-    type === "error"
-      ? "text-rose-600 dark:text-rose-300"
-      : "text-emerald-600 dark:text-emerald-300";
+  if (label) {
+    const cls =
+      type === "error"
+        ? "text-rose-600 dark:text-rose-300"
+        : "text-emerald-600 dark:text-emerald-300";
+    return (
+      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${cls}`}>
+        {type === "busy" ? (
+          <LoaderCircle size={13} className="animate-spin" />
+        ) : type === "error" ? (
+          <AlertCircle size={13} />
+        ) : (
+          <Check size={13} />
+        )}
+        {label}
+      </span>
+    );
+  }
+  return null;
+}
+
+function proxyStateText(proxy) {
+  if (!proxy) return "—";
+  if (proxy.effective === "direct") return "Direct";
+  const source = proxy.effective === "global" ? "Global" : "Custom";
+  return proxy.label ? `${source} · ${proxy.label}` : source;
+}
+
+// ─── Inline proxy editor (draft-backed by useAdminSaveFlow) ──────────────────
+
+function ProxyEditor({ service, flow, note }) {
+  const meta = PROXY_META[service];
+  const urlDef = flow.defsByKey[meta.urlKey];
+  const modeDef = flow.defsByKey[meta.modeKey];
+  if (!urlDef) {
+    return <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>;
+  }
+  const envLocked = Boolean(urlDef.envLocked || modeDef?.envLocked);
+  const mode = modeDef ? flow.effectiveValue(modeDef) : "inherit";
+  const radioName = `proxy-mode-${service}`;
   return (
-    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${cls}`}>
-      {type === "busy" ? (
-        <LoaderCircle size={13} className="animate-spin" />
-      ) : type === "error" ? (
-        <AlertCircle size={13} />
-      ) : (
-        <Check size={13} />
-      )}
-      {label}
-    </span>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{meta.label}</span>
+        {urlDef.restart && (
+          <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            Restart required
+          </span>
+        )}
+        {envLocked && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+            <KeyRound size={9} /> environment
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1" role="radiogroup" aria-label={`${meta.label} proxy mode`}>
+        {[
+          ["inherit", "Inherit global"],
+          ["direct", "Direct"],
+          ["custom", "Custom"],
+        ].map(([value, label]) => (
+          <label key={value} className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+            <input
+              type="radio"
+              name={radioName}
+              value={value}
+              checked={mode === value}
+              disabled={envLocked}
+              onChange={() => flow.setValue(meta.modeKey, value)}
+              className="accent-emerald-500"
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <input
+        type="text"
+        value={flow.effectiveValue(urlDef)}
+        disabled={envLocked || mode !== "custom"}
+        onChange={(e) => flow.setValue(meta.urlKey, e.target.value)}
+        placeholder="http://proxy.example.com:8080"
+        aria-label={`${meta.label} proxy URL`}
+        className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+      />
+      {note && <p className="text-[11px] text-slate-400 dark:text-slate-500">{note}</p>}
+    </div>
   );
 }
 
-// ─── Service row — mirrors ActionsTab ActionRow ──────────────────────────────
+// ─── Service row ──────────────────────────────────────────────────────────────
 
-function ServiceRow({
-  icon: Icon,
-  iconAnim = "icon-anim-sway",
-  label,
-  description,
-  onClick,
-  disabled = false,
-  status = null,
-}) {
-  const busy = status?.type === "busy";
-  return (
+function ActionButton({ label, icon: Icon, onClick, disabled = false, reason = null, danger = false }) {
+  const btn = (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled || busy}
-      className="flex h-full w-full flex-col items-start gap-2 rounded-2xl border border-emerald-200/70 bg-white/90 p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50/60 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500/30 dark:bg-slate-950/50 dark:hover:bg-emerald-500/5"
+      disabled={disabled}
+      aria-label={label}
+      className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        danger
+          ? "border-rose-200 bg-white text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:bg-slate-950/50 dark:text-rose-300 dark:hover:bg-rose-500/10"
+          : "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/30 dark:bg-slate-950/50 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+      }`}
     >
-      <div className="flex w-full items-start justify-between gap-2">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
-          <Icon size={22} className={iconAnim} />
-        </div>
-        {status && <div className="shrink-0 pt-1"><StatusBadge status={status} /></div>}
-      </div>
-      <div className="min-w-0">
-        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-          {label}
-        </p>
-        {description && (
-          <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
-            {description}
-          </p>
-        )}
-      </div>
+      <Icon size={13} />
+      <span className="hidden sm:inline">{label.split(" ")[0]}</span>
     </button>
+  );
+  if (disabled && reason) {
+    return (
+      <Tooltip label={reason}>
+        <span tabIndex={0}>{btn}</span>
+      </Tooltip>
+    );
+  }
+  return <Tooltip label={reason || label}>{btn}</Tooltip>;
+}
+
+function ServiceRow({ id, icon: Icon, iconAnim = "icon-anim-sway", label, description, status, proxy, actions, expanded = false, children }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      data-service-row={id}
+      className="rounded-2xl border border-emerald-200/70 bg-white/90 dark:border-emerald-500/30 dark:bg-slate-950/50"
+    >
+      <div className="flex flex-col gap-2 p-4 sm:grid sm:grid-cols-[1fr_auto] sm:items-center sm:gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <Icon size={22} className={iconAnim} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{label}</p>
+            {description && (
+              <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">{description}</p>
+            )}
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{proxyStateText(proxy)}</span>
+              {proxy?.restartRequired && (
+                <span className="font-medium text-amber-600 dark:text-amber-400">Restart required</span>
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+          {status && <StatusBadge status={status} />}
+          {actions.map((a) => (
+            <ActionButton key={a.id} {...a} />
+          ))}
+        </div>
+      </div>
+      {expanded && children && (
+        <div className="border-t border-emerald-100 px-4 py-3 dark:border-emerald-500/20">
+          {children}
+        </div>
+      )}
+    </div>
   );
 }
 
-const ServicesTab = forwardRef(function ServicesTab(
-  { data, onMutated },
-  ref,
-) {
+// ─── Main tab ─────────────────────────────────────────────────────────────────
+
+const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   const [rowStatus, setRowStatus] = useState({});
   const [setupOpen, setSetupOpen] = useState(false);
   const [turnSetupOpen, setTurnSetupOpen] = useState(false);
-  const statusTimers = useRef({});
+  const [defs, setDefs] = useState([]);
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(null);
+  const [busyAction, setBusyAction] = useState(null);
+  const [statusTimers] = useState(() => new Map());
+
+  const flow = useAdminSaveFlow({
+    defs,
+    onSaved: (nextSettings) => {
+      if (Array.isArray(nextSettings)) setDefs(nextSettings);
+      onMutated?.();
+    },
+  });
+
+  const fetchDefs = async () => {
+    try {
+      const payload = await api.get("/api/admin/settings");
+      setDefs(payload?.settings ?? []);
+    } catch {
+      // Editors show "Loading settings…" until defs arrive; rows still render.
+    }
+  };
+
+  useEffect(() => {
+    fetchDefs();
+  }, []);
 
   const flashStatus = (key, type, label, ms = 3000) => {
-    if (statusTimers.current[key]) clearTimeout(statusTimers.current[key]);
+    if (statusTimers.has(key)) clearTimeout(statusTimers.get(key));
     setRowStatus((prev) => ({ ...prev, [key]: { type, label } }));
     if (type !== "busy") {
-      statusTimers.current[key] = setTimeout(() => {
+      statusTimers.set(key, setTimeout(() => {
         setRowStatus((prev) => {
           const next = { ...prev };
           delete next[key];
           return next;
         });
-      }, ms);
+      }, ms));
     }
   };
 
   useImperativeHandle(ref, () => ({
-    refresh: () => api.get("/api/admin/services").then(() => {}).catch(() => {}),
+    refresh: () => Promise.allSettled([
+      api.get("/api/admin/services"),
+      fetchDefs(),
+    ]).then(() => {}),
   }), []);
 
   const mediaWorker = data?.mediaWorker || null;
@@ -123,6 +273,8 @@ const ServicesTab = forwardRef(function ServicesTab(
   const storage = data?.storage || null;
   const database = data?.database || null;
   const turn = data?.turn || null;
+  const push = data?.push || null;
+  const proxies = data?.proxies || {};
 
   const workerDescription = mediaWorker?.configured
     ? mediaWorker.reachable
@@ -141,181 +293,349 @@ const ServicesTab = forwardRef(function ServicesTab(
         ? `Telegram linked${remoteChannel.telegramConnected ? " · connected" : ""}`
         : "Not linked — set up to link Telegram.";
 
-  const handleWorkerCheck = async () => {
-    flashStatus("worker", "busy", "Checking…");
-    try {
-      const payload = await api.get("/api/admin/services");
-      const reachable = payload?.mediaWorker?.reachable;
-      const configured = payload?.mediaWorker?.configured;
-      if (reachable || !configured) flashStatus("worker", "success", "Active");
-      else flashStatus("worker", "error", "Inactive");
-    } catch {
-      flashStatus("worker", "error", "Check failed");
-    }
-  };
-
   const storageReachable = storage?.reachable;
   const storageDescription =
     `Driver: ${storage?.driver || "local"}` +
     (storageReachable && storage?.latencyMs != null ? ` · ${storage.latencyMs}ms` : "");
-  const handleStorageCheck = async () => {
-    flashStatus("storage", "busy", "Checking…");
-    try {
-      const payload = await api.get("/api/admin/services");
-      if (payload?.storage?.reachable === false) {
-        flashStatus("storage", "error", "Unreachable");
-      } else {
-        flashStatus("storage", "success", "Active");
-      }
-    } catch {
-      flashStatus("storage", "error", "Check failed");
-    }
-  };
 
   const isPostgres = database?.client === "postgres";
-  const databaseReachable = database?.reachable;
   const isDatabaseConfigured = database?.configured !== false;
+  const databaseRemote = Boolean(database?.remote);
   const databaseDescription = !isDatabaseConfigured
     ? "Database disabled."
     : isPostgres
-      ? databaseReachable === false
+      ? database?.reachable === false
         ? "PostgreSQL configured but unreachable."
         : `PostgreSQL` +
-          (databaseReachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "")
-      : databaseReachable === false
+          (database?.reachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "")
+      : database?.reachable === false
         ? "SQLite unreachable."
         : `SQLite · local` +
-          (databaseReachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "");
-  const handleDatabaseCheck = async () => {
-    flashStatus("database", "busy", "Checking…");
-    try {
-      const payload = await api.get("/api/admin/services");
-      if (payload?.database?.reachable === false) {
-        flashStatus("database", "error", "Unreachable");
-      } else {
-        flashStatus("database", "success", "Active");
-      }
-    } catch {
-      flashStatus("database", "error", "Check failed");
-    }
-  };
+          (database?.reachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "");
 
   const isTurnConfigured = Boolean(turn?.configured);
-  const turnReachable = turn?.reachable;
-  const turnDisabled = turn?.enabled === false;
   const turnEnvManaged = Boolean(
     turn?.managedByEnv && Object.values(turn.managedByEnv).some(Boolean),
   );
+  const turnDisabled = turn?.enabled === false;
   const turnDescription = turnDisabled
     ? "TURN is disabled in settings."
     : !isTurnConfigured
       ? "STUN only — no TURN relay configured."
       : turnEnvManaged
         ? "TURN settings are set in .env"
-        : turnReachable === false
+        : turn.reachable === false
           ? "Configured but unreachable."
-          : (turn?.managed ? "Cloudflare TURN" : "TURN relay") +
-            (turnReachable && turn?.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
+          : (turn.managed ? "Cloudflare TURN" : "TURN relay") +
+            (turn.reachable && turn.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
+
+  // ── Test handlers ──────────────────────────────────────────────────────────
+
+  const testByRefresh = (key, pick) => async () => {
+    flashStatus(key, "busy", "Checking…");
+    try {
+      const payload = await api.get("/api/admin/services");
+      const result = pick(payload);
+      flashStatus(key, result.ok ? "success" : "error", result.label);
+    } catch {
+      flashStatus(key, "error", "Check failed");
+    }
+    onMutated?.();
+  };
+
+  const testViaPost = (key, url, okLabel) => async () => {
+    flashStatus(key, "busy", "Testing…");
+    try {
+      const res = await apiFetch(url, { method: "POST" });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || "Test failed.");
+      flashStatus(key, "success", payload.deliveredTo ? `${okLabel} (${payload.deliveredTo})` : okLabel);
+    } catch (e) {
+      flashStatus(key, "error", e.message || "Test failed.");
+    }
+    onMutated?.();
+  };
+
+  // ── Disconnect handlers ────────────────────────────────────────────────────
+
+  const runDisconnect = async (kind) => {
+    setBusyAction(kind);
+    try {
+      if (kind === "remote") {
+        const res = await apiFetch("/api/admin/remote-channel/session", { method: "DELETE" });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.error || "Disconnect failed.");
+      } else if (kind === "turn") {
+        const res = await apiFetch("/api/admin/turn/config", { method: "DELETE" });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.error || "Disconnect failed.");
+      } else if (kind === "worker") {
+        const r = await api.put("/api/admin/settings", { settings: { WORKER_URL: "" } });
+        if (!r.ok) throw new Error("Disconnect failed.");
+        const payload = await r.json().catch(() => ({}));
+        if (Array.isArray(payload.settings)) setDefs(payload.settings);
+      }
+      flashStatus(kind === "remote" ? "remote" : kind, "success", "Disconnected");
+    } catch (e) {
+      flashStatus(kind === "remote" ? "remote" : kind, "error", e.message || "Disconnect failed.");
+    } finally {
+      setBusyAction(null);
+      setConfirmDisconnect(null);
+      onMutated?.();
+    }
+  };
+
+  const disconnectCopy = {
+    remote: {
+      title: "Disconnect Telegram?",
+      message: "This unlinks the Telegram session. Remote channel mirroring from Telegram will stop until you link again.",
+      confirmLabel: "Disconnect",
+    },
+    turn: {
+      title: "Clear TURN configuration?",
+      message: "This removes the saved TURN relay. Calls will fall back to STUN only.",
+      confirmLabel: "Clear configuration",
+    },
+    worker: {
+      title: "Clear worker URL?",
+      message: "This removes the external media worker URL. Media processing will fall back to the local worker.",
+      confirmLabel: "Clear URL",
+    },
+  };
+
+  const toggleProxy = (rowId) =>
+    setExpandedRow((prev) => (prev === rowId ? null : rowId));
+
+  const globalDef = flow.defsByKey.OUTBOUND_PROXY_URL;
 
   return (
     <div className="space-y-5">
       <div>
         <SectionHeading>Services</SectionHeading>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <ServiceRow
-            icon={Clapper}
-            iconAnim="icon-anim-beat"
-            label="Media worker"
-            description={workerDescription}
-            onClick={handleWorkerCheck}
-            status={
-              rowStatus.worker ||
-              (mediaWorker
-                ? mediaWorker.reachable || !mediaWorker.configured
-                  ? { type: "success", label: "Active" }
-                  : { type: "error", label: "Inactive" }
-                : null)
-            }
-          />
-          <ServiceRow
-            icon={TelegramIcon}
-            iconAnim="icon-anim-sway"
-            label="Telegram connection"
-            description={remoteDescription}
-            onClick={() => setSetupOpen(true)}
-            disabled={!remoteFeatureOn || remoteEnvManaged}
-            status={
-              !remoteFeatureOn
-                ? { type: "error", label: "Disabled" }
-                : remoteEnvManaged
-                  ? { type: "env" }
-                  : rowStatus.remote ||
-                    (remoteChannel
-                      ? remoteLinked
-                        ? { type: "success", label: "Connected" }
-                        : { type: "error", label: "Not configured" }
-                      : null)
-            }
-          />
-          <ServiceRow
-            icon={PackageOpen}
-            iconAnim="icon-anim-drop"
-            label="Storage"
-            description={storageDescription}
-            onClick={handleStorageCheck}
-            status={
-              rowStatus.storage ||
-              (storage
-                ? storageReachable === false
-                  ? { type: "error", label: "Unreachable" }
-                  : { type: "success", label: "Active" }
-                : null)
-            }
-          />
-        </div>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <ServiceRow
-            icon={Database}
-            iconAnim="icon-anim-drop"
-            label="Database"
-            description={databaseDescription}
-            onClick={handleDatabaseCheck}
-            disabled={!isDatabaseConfigured}
-            status={
-              !isDatabaseConfigured
-                ? { type: "error", label: "Disabled" }
-                : rowStatus.database ||
-                  (database
-                    ? databaseReachable === false
-                      ? { type: "error", label: "Unreachable" }
-                      : { type: "success", label: "Active" }
-                    : null)
-            }
-          />
-          <ServiceRow
-            icon={PhoneCall}
-            iconAnim="icon-anim-sway"
-            label="TURN server"
-            description={turnDescription}
-            onClick={() => setTurnSetupOpen(true)}
-            disabled={turnDisabled}
-            status={
-              turnDisabled
-                ? { type: "error", label: "Disabled" }
-                : !isTurnConfigured
-                  ? { type: "error", label: "Not configured" }
-                  : turnEnvManaged
-                    ? { type: "env" }
-                    : rowStatus.turn ||
-                      (turn
-                        ? turnReachable === false
-                          ? { type: "error", label: "Unreachable" }
-                          : { type: "success", label: "Active" }
-                        : null)
-            }
-          />
-        </div>
+        <AdminSaveBar flow={flow} />
       </div>
+
+      <div className="space-y-2 rounded-2xl border border-emerald-200/70 bg-white/90 p-4 dark:border-emerald-500/30 dark:bg-slate-950/50">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <Globe size={16} className="text-emerald-600 dark:text-emerald-400" /> Global outbound proxy
+          </span>
+          {globalDef?.restart && (
+            <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">Restart required</span>
+          )}
+          {globalDef?.envLocked && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+              <KeyRound size={9} /> environment
+            </span>
+          )}
+        </div>
+        {globalDef ? (
+          <>
+            <input
+              type="text"
+              value={flow.effectiveValue(globalDef)}
+              disabled={globalDef.envLocked}
+              onChange={(e) => flow.setValue("OUTBOUND_PROXY_URL", e.target.value)}
+              placeholder="http://proxy.example.com:8080"
+              aria-label="Global outbound proxy URL"
+              className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+            />
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              Inherited by services in “Inherit global” mode (http/https/socks4/socks5). Local targets always bypass it.
+            </p>
+          </>
+        ) : (
+          <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <ServiceRow
+          id="remoteChannel"
+          icon={TelegramIcon}
+          label="Remote channel"
+          description={remoteDescription}
+          proxy={proxies.telegram}
+          status={
+            !remoteFeatureOn
+              ? { type: "error", label: "Disabled" }
+              : remoteEnvManaged
+                ? { type: "env" }
+                : rowStatus.remote ||
+                  (remoteChannel
+                    ? remoteLinked
+                      ? { type: "success", label: "Connected" }
+                      : { type: "error", label: "Not configured" }
+                    : null)
+          }
+          expanded={expandedRow === "remoteChannel"}
+          actions={[
+            { id: "test", label: "Test Remote channel", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
+            { id: "proxy", label: "Proxy Remote channel", icon: Globe, onClick: () => toggleProxy("remoteChannel") },
+            { id: "edit", label: "Edit Remote channel", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
+            { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setConfirmDisconnect("remote") },
+          ]}
+        >
+          <div className="space-y-4">
+            <ProxyEditor service="telegram" flow={flow} note="Also accepts mtproxy:// and webproxy:// links (Telegram only)." />
+            <ProxyEditor service="songbirdRemote" flow={flow} note="Used for outbound requests to remote Songbird instances." />
+          </div>
+        </ServiceRow>
+
+        <ServiceRow
+          id="push"
+          icon={Bell}
+          iconAnim="icon-anim-beat"
+          label="Push notifications"
+          description={
+            push?.configured
+              ? push.subscriptionCount != null
+                ? `${push.subscriptionCount} subscribed device${push.subscriptionCount === 1 ? "" : "s"}`
+                : "VAPID configured."
+              : "Not configured — set VAPID keys in .env."
+          }
+          proxy={proxies.push}
+          status={
+            rowStatus.push ||
+            (push
+              ? push.configured
+                ? { type: "success", label: "Active" }
+                : { type: "error", label: "Not configured" }
+              : null)
+          }
+          expanded={expandedRow === "push"}
+          actions={[
+            { id: "test", label: "Test Push notifications", icon: HeartPulse, disabled: !push?.configured, reason: !push?.configured ? "Push notifications are not configured" : null, onClick: testViaPost("push", "/api/admin/push/test", "Sent") },
+            { id: "proxy", label: "Proxy Push notifications", icon: Globe, onClick: () => toggleProxy("push") },
+          ]}
+        >
+          <ProxyEditor service="push" flow={flow} />
+        </ServiceRow>
+
+        <ServiceRow
+          id="mediaWorker"
+          icon={Clapper}
+          iconAnim="icon-anim-beat"
+          label="Media worker"
+          description={workerDescription}
+          proxy={proxies.worker}
+          status={
+            rowStatus.worker ||
+            (mediaWorker
+              ? mediaWorker.reachable || !mediaWorker.configured
+                ? { type: "success", label: "Active" }
+                : { type: "error", label: "Inactive" }
+              : null)
+          }
+          expanded={expandedRow === "mediaWorker"}
+          actions={[
+            { id: "test", label: "Test Media worker", icon: HeartPulse, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
+            { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => toggleProxy("mediaWorker") },
+            { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || busyAction === "worker", reason: !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
+          ]}
+        >
+          <div className="space-y-3">
+            <ProxyEditor service="worker" flow={flow} note="Local workers (127.0.0.1) bypass the proxy." />
+            {flow.defsByKey.WORKER_URL && (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Worker URL</p>
+                <input
+                  type="text"
+                  value={flow.effectiveValue(flow.defsByKey.WORKER_URL)}
+                  disabled={flow.defsByKey.WORKER_URL.envLocked}
+                  onChange={(e) => flow.setValue("WORKER_URL", e.target.value)}
+                  placeholder="https://worker.example.com"
+                  aria-label="Media worker URL"
+                  className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+                />
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">Empty = local worker.</p>
+              </div>
+            )}
+          </div>
+        </ServiceRow>
+
+        <ServiceRow
+          id="storage"
+          icon={PackageOpen}
+          iconAnim="icon-anim-drop"
+          label="Storage"
+          description={storageDescription}
+          proxy={proxies.storage}
+          status={
+            rowStatus.storage ||
+            (storage
+              ? storageReachable === false
+                ? { type: "error", label: "Unreachable" }
+                : { type: "success", label: "Active" }
+              : null)
+          }
+          expanded={expandedRow === "storage"}
+          actions={[
+            { id: "test", label: "Test Storage", icon: HeartPulse, onClick: testByRefresh("storage", (p) => p?.storage?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
+            { id: "proxy", label: "Proxy Storage", icon: Globe, onClick: () => toggleProxy("storage") },
+          ]}
+        >
+          <ProxyEditor service="storage" flow={flow} note="Covers server-side S3 operations; browser uploads go direct." />
+        </ServiceRow>
+
+        <ServiceRow
+          id="turn"
+          icon={PhoneCall}
+          label="TURN server"
+          description={turnDescription}
+          proxy={proxies.turnApi}
+          status={
+            turnDisabled
+              ? { type: "error", label: "Disabled" }
+              : !isTurnConfigured
+                ? { type: "error", label: "Not configured" }
+                : turnEnvManaged
+                  ? { type: "env" }
+                  : rowStatus.turn ||
+                    (turn
+                      ? turn.reachable === false
+                        ? { type: "error", label: "Unreachable" }
+                        : { type: "success", label: "Active" }
+                      : null)
+          }
+          expanded={expandedRow === "turn"}
+          actions={[
+            { id: "test", label: "Test TURN server", icon: HeartPulse, disabled: turnDisabled || !isTurnConfigured, reason: turnDisabled ? "TURN is disabled in settings" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: testViaPost("turn", "/api/admin/turn/test", "Reachable") },
+            { id: "proxy", label: "Proxy TURN server", icon: Globe, onClick: () => toggleProxy("turn") },
+            { id: "edit", label: "Edit TURN server", icon: Pencil, disabled: turnDisabled, reason: turnDisabled ? "TURN is disabled in settings" : null, onClick: () => setTurnSetupOpen(true) },
+            { id: "disconnect", label: "Disconnect TURN server", icon: Unplug, danger: true, disabled: turnDisabled || !isTurnConfigured || turnEnvManaged || busyAction === "turn", reason: turnEnvManaged ? "Managed via environment variables" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: () => setConfirmDisconnect("turn") },
+          ]}
+        >
+          <ProxyEditor service="turnApi" flow={flow} note="Applies to the Cloudflare TURN API only; relay media is unaffected." />
+        </ServiceRow>
+
+        <ServiceRow
+          id="database"
+          icon={Database}
+          iconAnim="icon-anim-drop"
+          label="Database"
+          description={databaseDescription}
+          proxy={proxies.database}
+          status={
+            !isDatabaseConfigured
+              ? { type: "error", label: "Disabled" }
+              : rowStatus.database ||
+                (database
+                  ? database.reachable === false
+                    ? { type: "error", label: "Unreachable" }
+                    : { type: "success", label: "Active" }
+                  : null)
+          }
+          expanded={expandedRow === "database"}
+          actions={[
+            { id: "test", label: "Test Database", icon: HeartPulse, disabled: !isDatabaseConfigured, onClick: testByRefresh("database", (p) => p?.database?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
+            { id: "proxy", label: "Proxy Database", icon: Globe, disabled: !databaseRemote, reason: "Proxy applies to remote PostgreSQL only", onClick: () => toggleProxy("database") },
+          ]}
+        >
+          <ProxyEditor service="database" flow={flow} note="Native db:* maintenance tooling (pg_dump etc.) bypasses this proxy." />
+        </ServiceRow>
+      </div>
+
       <RemoteChannelSetupModal
         open={setupOpen}
         onClose={() => setSetupOpen(false)}
@@ -326,6 +646,18 @@ const ServicesTab = forwardRef(function ServicesTab(
         onClose={() => setTurnSetupOpen(false)}
         onChanged={() => onMutated?.()}
       />
+      {confirmDisconnect && (
+        <ConfirmModal
+          open
+          title={disconnectCopy[confirmDisconnect].title}
+          message={disconnectCopy[confirmDisconnect].message}
+          confirmLabel={disconnectCopy[confirmDisconnect].confirmLabel}
+          busy={busyAction === confirmDisconnect}
+          onConfirm={() => runDisconnect(confirmDisconnect)}
+          onClose={() => setConfirmDisconnect(null)}
+        />
+      )}
+      <RestartRequiredModal flow={flow} />
     </div>
   );
 });
