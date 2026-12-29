@@ -19,6 +19,7 @@ function makeDefs({ pushEnvLocked = false, workerEnvLocked = false } = {}) {
     { ...base, key: "PUSH_PROXY_URL", label: "Push notification proxy", value: "", defaultVal: "", restart: true, envLocked: pushEnvLocked },
     { ...base, key: "WORKER_PROXY_URL", label: "Media worker proxy", value: "", defaultVal: "" },
     { ...base, key: "WORKER_URL", label: "External media worker URL", value: "", defaultVal: "", envLocked: workerEnvLocked },
+    { ...base, key: "STORAGE_PROCESSING_TIMEOUT_MS", label: "Worker fallback timeout", value: "120000", defaultVal: "120000", type: "int", min: 1000, max: 600000 },
   ];
 }
 
@@ -148,21 +149,29 @@ describe("ServicesTab proxy editing", () => {
 
   test("media worker Edit shows only the worker URL; Proxy shows only the proxy URL", async () => {
     mockFetch(makeDefs());
-    render(<ServicesTab data={makeData()} />);
+    render(<Harness initialData={makeData()} />);
     const row = page.getByRole("row", { name: /media worker/i });
 
     await userEvent.click(row.getByRole("button", { name: /edit media worker/i }));
     let dialog = page.getByRole("dialog", { name: /media worker/i });
     await expect.element(dialog.getByLabelText("Media worker URL")).toBeInTheDocument();
+    await expect.element(dialog.getByText("Worker fallback timeout")).toBeInTheDocument();
+    await expect.element(dialog.getByText("Milliseconds before the local worker handles media in auto mode. (ms)")).toBeInTheDocument();
+    await expect.element(dialog.getByLabelText("Worker fallback timeout")).toHaveValue(120000);
     // Same hint text as the original Settings-tab Worker URL option.
     await expect.element(dialog.getByText("Base URL of the external media worker.")).toBeInTheDocument();
     await expect.element(dialog.getByLabelText("Media worker proxy URL")).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await expect
+      .element(page.getByRole("dialog", { name: /media worker/i }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByTestId("simulate-refresh"));
 
     await userEvent.click(row.getByRole("button", { name: /proxy media worker/i }));
     dialog = page.getByRole("dialog", { name: /media worker/i });
     await expect.element(dialog.getByLabelText("Media worker proxy URL")).toBeInTheDocument();
     await expect.element(dialog.getByLabelText("Media worker URL")).not.toBeInTheDocument();
+    await expect.element(dialog.getByText("Worker fallback timeout")).not.toBeInTheDocument();
   });
 
   test("env-locked push proxy disables the modal input", async () => {

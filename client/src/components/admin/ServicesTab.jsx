@@ -8,6 +8,8 @@ import {
   Globe,
   HeartPulse,
   KeyRound,
+  Link,
+  Clock12,
   LoaderCircle,
   PackageOpen,
   Pencil,
@@ -19,7 +21,7 @@ import Tooltip from "../common/Tooltip.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import { api, btnPrimary, btnSecondary, cardCls, iconBtn } from "./adminShared.js";
 import { apiFetch } from "../../api/chatApi.js";
-import { Modal } from "./AdminCommon.jsx";
+import { Modal, NumberInput } from "./AdminCommon.jsx";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
@@ -420,18 +422,66 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
       editContent: flow.defsByKey.WORKER_URL ? (
-        <div className="space-y-1">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Worker URL</p>
-          <input
-            type="text"
-            value={flow.effectiveValue(flow.defsByKey.WORKER_URL)}
-            disabled={flow.defsByKey.WORKER_URL?.envLocked}
-            onChange={(e) => flow.setValue("WORKER_URL", e.target.value)}
-            placeholder="https://worker.example.com"
-            aria-label="Media worker URL"
-            className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
-          />
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">Base URL of the external media worker.</p>
+        <div className="-mx-5 -mt-5">
+          <div className="settings-row flex items-start gap-3 px-5 py-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
+              <Link size={20} className="icon-anim-swing" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Worker URL</p>
+                {flow.defsByKey.WORKER_URL.envLocked && (
+                  <Tooltip label="WORKER_URL">
+                    <span tabIndex={0} className="inline-flex cursor-help items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                      <KeyRound size={9} /> environment
+                    </span>
+                  </Tooltip>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">Base URL of the external media worker.</p>
+              <input
+                type="text"
+                value={flow.effectiveValue(flow.defsByKey.WORKER_URL)}
+                disabled={flow.defsByKey.WORKER_URL.envLocked}
+                onChange={(e) => flow.setValue("WORKER_URL", e.target.value)}
+                placeholder="https://worker.example.com"
+                aria-label="Media worker URL"
+                className="mt-2 w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+              />
+            </div>
+          </div>
+          {flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS && (
+            <div className="settings-row flex items-center gap-3 border-t px-5 py-3 border-emerald-100 dark:border-emerald-500/20">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
+                <Clock12 size={20} className="icon-anim-swing" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Worker fallback timeout</p>
+                  {flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS.envLocked && (
+                    <Tooltip label="STORAGE_PROCESSING_TIMEOUT_MS">
+                      <span tabIndex={0} className="inline-flex cursor-help items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                        <KeyRound size={9} /> environment
+                      </span>
+                    </Tooltip>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                  Milliseconds before the local worker handles media in auto mode. (ms)
+                </p>
+              </div>
+              <div className="shrink-0">
+                <NumberInput
+                  ariaLabel="Worker fallback timeout"
+                  value={flow.effectiveValue(flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS)}
+                  onChange={(v) => flow.setValue("STORAGE_PROCESSING_TIMEOUT_MS", v)}
+                  min={flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS.min}
+                  max={flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS.max}
+                  disabled={flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS.envLocked}
+                />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>

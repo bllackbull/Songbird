@@ -169,7 +169,7 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 - Presigned URL expiry in seconds — restart required
 - Auto-configure bucket CORS — restart required
 - External media worker URL — now in the [Services tab](#services-tab) Media worker Edit modal (nullable, live)
-- Worker fallback timeout in ms (live)
+- Worker fallback timeout in ms — now in the [Services tab](#services-tab) Media worker Edit modal, under the worker URL (live)
 
 #### Realtime (restart required)
 

@@ -45,7 +45,7 @@ import { TelegramIcon, SongbirdIcon } from "../../icons/BrandIcons.jsx";
 import { api, cardCls, btnSecondary } from "./adminShared.js";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
-import { SectionHeading } from "./AdminCommon.jsx";
+import { NumberInput, SectionHeading } from "./AdminCommon.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import Tooltip from "../common/Tooltip.jsx";
 
@@ -198,9 +198,6 @@ const GROUP_CHILDREN = {
     "REMOTE_CHANNEL_QUEUE_CONCURRENCY",
     "REMOTE_CHANNEL_QUEUE_STALE_LOCK_MS",
   ],
-  storage: [
-    "STORAGE_PROCESSING_TIMEOUT_MS",
-  ],
   calls: [
     "CALL_VIDEO",
     "CALL_SCREEN_SHARE",
@@ -246,66 +243,6 @@ function Toggle({ checked, onChange, disabled = false }) {
 }
 
 // ─── Styled number stepper ────────────────────────────────────────────────────
-
-function NumberInput({ value, onChange, min, max, disabled = false }) {
-  const num = Number(value) || 0;
-
-  const step = (delta) => {
-    const next = Math.trunc(num + delta);
-    const lo = min !== undefined ? Math.max(min, next) : next;
-    const hi = max !== undefined ? Math.min(max, lo) : lo;
-    onChange(String(hi));
-  };
-
-  // If the field is emptied and blurred, refill it with a sane minimum
-  // instead of leaving it blank.
-  const handleBlur = () => {
-    if (String(value ?? "").trim() !== "") return;
-    const fallback = min !== undefined ? min : 1;
-    onChange(String(fallback));
-  };
-
-  return (
-    <div
-      className={`inline-flex shrink-0 items-center overflow-hidden rounded-xl border transition ${
-        disabled
-          ? "border-slate-200 bg-slate-100 opacity-40 dark:border-slate-700 dark:bg-slate-900/40"
-          : "border-emerald-200 bg-white dark:border-emerald-500/30 dark:bg-slate-900/50"
-      }`}
-      style={{ width: "clamp(3.25rem, 20vw + 0.5rem, 9rem)" }}
-    >
-      <button
-        type="button"
-        disabled={disabled || (min !== undefined && num <= min)}
-        onClick={() => step(-1)}
-        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
-        aria-label="Decrease"
-      >
-        <span className="select-none text-sm font-bold leading-none">−</span>
-      </button>
-      <input
-        type="number"
-        value={value}
-        min={min}
-        max={max}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={handleBlur}
-        className="min-w-0 flex-1 border-0 bg-transparent px-0 py-1.5 text-center font-semibold text-slate-700 outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:text-slate-200"
-        style={{ fontSize: "clamp(0.625rem, 1.5vw + 0.2rem, 0.8125rem)" }}
-      />
-      <button
-        type="button"
-        disabled={disabled || (max !== undefined && num >= max)}
-        onClick={() => step(1)}
-        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
-        aria-label="Increase"
-      >
-        <span className="select-none text-sm font-bold leading-none">+</span>
-      </button>
-    </div>
-  );
-}
 
 // ─── Sub-row inside a grouped card ───────────────────────────────────────────
 // Used for child settings rendered inside the master's card.
@@ -836,7 +773,7 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
   // Group and sort. WORKER_URL moved to the Services tab Media worker
   // Edit modal (single editing surface, like the proxy keys).
   const grouped = settings.reduce((acc, def) => {
-    if (def.key === "WORKER_URL") return acc;
+    if (def.key === "WORKER_URL" || def.key === "STORAGE_PROCESSING_TIMEOUT_MS") return acc;
     const g = def.group ?? "other";
     if (!acc[g]) acc[g] = [];
     acc[g].push(def);
