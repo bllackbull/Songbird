@@ -352,7 +352,7 @@ export const SETTING_DEFS = [
     description: "Master switch for the global proxy. Off = direct connections; the URL above is kept.",
     group: "proxy",
     envKey: "GLOBAL_PROXY_ENABLED",
-    defaultVal: true,
+    defaultVal: false,
     restart: true, // baked clients only pick the change up on restart
   },
 
