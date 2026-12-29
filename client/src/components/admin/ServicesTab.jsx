@@ -8,7 +8,6 @@ import {
   Globe,
   HeartPulse,
   KeyRound,
-  Link,
   LoaderCircle,
   PackageOpen,
   Pencil,
@@ -536,7 +535,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
               <Globe size={22} className="icon-anim-sway" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className={`min-w-0 flex-1 ${globalEnabled ? "" : "opacity-40"}`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">{globalDef.label}</p>
                 {globalLocked && (
@@ -548,25 +547,6 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 )}
               </div>
               <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">{globalDef.description}</p>
-            </div>
-            <div className="shrink-0">
-              <Toggle
-                ariaLabel="Global proxy"
-                checked={globalEnabled}
-                disabled={globalLocked}
-                onChange={(on) => flow.setValue("GLOBAL_PROXY_ENABLED", on ? "true" : "false")}
-              />
-            </div>
-          </div>
-          <div className={`settings-row flex items-start gap-3 border-t px-4 py-3 border-emerald-100 dark:border-emerald-500/20 ${globalEnabled ? "" : "opacity-40"}`}>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
-              <Link size={20} className="icon-anim-swing" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Proxy URL</p>
-              <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
-                HTTPS, SOCKS4, or SOCKS5 proxy address.
-              </p>
               <input
                 type="text"
                 value={flow.effectiveValue(globalDef)}
@@ -575,6 +555,14 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 placeholder="http://proxy.example.com:8080"
                 aria-label="Global proxy URL"
                 className="mt-2 w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+              />
+            </div>
+            <div className="shrink-0">
+              <Toggle
+                ariaLabel="Global proxy"
+                checked={globalEnabled}
+                disabled={globalLocked}
+                onChange={(on) => flow.setValue("GLOBAL_PROXY_ENABLED", on ? "true" : "false")}
               />
             </div>
           </div>
