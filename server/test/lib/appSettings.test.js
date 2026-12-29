@@ -178,6 +178,12 @@ describe("validateSetting — proxy URLs and modes", () => {
     expect(validateSetting("DATABASE_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
   });
 
+  test("GLOBAL_PROXY_ENABLED is a bool setting", () => {
+    expect(validateSetting("GLOBAL_PROXY_ENABLED", "true").valid).toBe(true);
+    expect(validateSetting("GLOBAL_PROXY_ENABLED", "false").valid).toBe(true);
+    expect(validateSetting("GLOBAL_PROXY_ENABLED", "bogus").valid).toBe(false);
+  });
+
   test("per-service proxy modes no longer exist (implicit resolution)", () => {
     expect(validateSetting("WORKER_PROXY_MODE", "custom").valid).toBe(false);
     expect(validateSetting("PUSH_PROXY_MODE", "direct").valid).toBe(false);

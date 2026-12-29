@@ -65,6 +65,21 @@ describe("resolveProxyUrl", () => {
     );
   });
 
+  test("disabled global proxy resolves null, custom still wins", () => {
+    const get = getter({
+      GLOBAL_PROXY_URL: "http://global.example.com:8080",
+      GLOBAL_PROXY_ENABLED: false,
+      PUSH_PROXY_URL: "https://push.example.com:8443",
+    });
+    expect(
+      resolveProxyUrl("worker", "https://worker.example.com/health", get),
+    ).toBeNull();
+    expect(resolveProxyUrl("push", "https://push.example.com/send", get)).toBe(
+      "https://push.example.com:8443",
+    );
+    expect(describeProxy("worker", get).effective).toBe("direct");
+  });
+
   test("empty resolved value means direct", () => {
     expect(
       resolveProxyUrl("worker", "https://worker.example.com/", getter({})),

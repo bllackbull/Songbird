@@ -2,7 +2,7 @@
  * outboundProxy.js — per-service outbound proxy resolution.
  *
  * Resolution is implicit: a service's custom proxy URL when set, else
- * GLOBAL_PROXY_URL, else direct. Loopback/internal targets always bypass.
+ * GLOBAL_PROXY_URL (when GLOBAL_PROXY_ENABLED), else direct. Loopback/internal targets always bypass.
  * mtproxy/webproxy are Telegram-only formats and unresolvable elsewhere.
  */
 import { ProxyAgent } from "undici";
@@ -56,9 +56,16 @@ export function resolveProxyUrl(
   const def = PROXY_SERVICES[service];
   if (!def) return null;
   if (targetUrl && isBypassHost(targetHost(targetUrl))) return null;
+  const customUrl = String(getSetting(def.urlKey) || "").trim();
+  const globalEnabledRaw = getSetting("GLOBAL_PROXY_ENABLED");
+  const globalEnabled =
+    globalEnabledRaw !== false &&
+    globalEnabledRaw !== "false" &&
+    globalEnabledRaw !== "0" &&
+    globalEnabledRaw !== 0;
   const url =
-    String(getSetting(def.urlKey) || "").trim() ||
-    String(getSetting("GLOBAL_PROXY_URL") || "").trim();
+    customUrl ||
+    (globalEnabled ? String(getSetting("GLOBAL_PROXY_URL") || "").trim() : "");
   if (!url) return null;
   let protocol = "";
   try {

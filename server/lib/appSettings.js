@@ -345,6 +345,16 @@ export const SETTING_DEFS = [
     restart: true, // baked clients (push/S3/Telegram/DB) only pick it up on restart
     nullable: true,
   },
+  {
+    key: "GLOBAL_PROXY_ENABLED",
+    type: TYPE_BOOL,
+    label: "Global proxy enabled",
+    description: "Master switch for the global proxy. Off = direct connections; the URL above is kept.",
+    group: "proxy",
+    envKey: "GLOBAL_PROXY_ENABLED",
+    defaultVal: true,
+    restart: true, // baked clients only pick the change up on restart
+  },
 
   // ── Client tuning ──────────────────────────────────────────────────────────────
   {
