@@ -773,7 +773,7 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
   // Group and sort. WORKER_URL moved to the Services tab Media worker
   // Edit modal (single editing surface, like the proxy keys).
   const grouped = settings.reduce((acc, def) => {
-    if (def.key === "WORKER_URL" || def.key === "STORAGE_PROCESSING_TIMEOUT_MS") return acc;
+    if (def.key === "WORKER_URL") return acc;
     const g = def.group ?? "other";
     if (!acc[g]) acc[g] = [];
     acc[g].push(def);

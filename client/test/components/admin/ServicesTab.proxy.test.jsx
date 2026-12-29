@@ -155,11 +155,7 @@ describe("ServicesTab proxy editing", () => {
     await userEvent.click(row.getByRole("button", { name: /edit media worker/i }));
     let dialog = page.getByRole("dialog", { name: /media worker/i });
     await expect.element(dialog.getByLabelText("Media worker URL")).toBeInTheDocument();
-    await expect.element(dialog.getByText("Worker fallback timeout")).toBeInTheDocument();
-    await expect.element(dialog.getByText("Milliseconds before the local worker handles media in auto mode. (ms)")).toBeInTheDocument();
-    await expect.element(dialog.getByLabelText("Worker fallback timeout")).toHaveValue(120000);
-    // Same hint text as the original Settings-tab Worker URL option.
-    await expect.element(dialog.getByText("Base URL of the external media worker.")).toBeInTheDocument();
+    await expect.element(dialog.getByText("Worker fallback timeout")).not.toBeInTheDocument();
     await expect.element(dialog.getByLabelText("Media worker proxy URL")).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect

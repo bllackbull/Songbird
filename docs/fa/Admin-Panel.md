@@ -178,7 +178,7 @@
 - انقضای Presigned URL بر حسب ثانیه — نیازمند restart
 - پیکربندی خودکار CORS برای bucket — نیازمند restart
 - نشانی Worker خارجی برای مدیا — اکنون در مودال ویرایش ورکر مدیا در [تب سرویس‌ها](#تب-سرویس-ها) (قابل خالی بودن، live)
-- timeout fallback برای Worker بر حسب ms — اکنون در مودال ویرایش ورکر مدیا در [تب سرویس‌ها](#تب-سرویس-ها)، زیر نشانی Worker (live)
+- timeout fallback برای Worker بر حسب ms (live)
 
 #### Realtime (نیازمند restart)
 
