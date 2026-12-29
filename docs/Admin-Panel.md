@@ -112,11 +112,11 @@ Manage DMs, groups, and channels:
 
 ## Services Tab
 
-One row per backend service (Remote channel, Push notifications, Media worker, Storage, TURN server, Database), showing status, latency, and the effective outbound proxy. Each row exposes only the actions that apply to it — **Test**, **Proxy**, **Edit**, and **Disconnect** (clear config / unlink, with confirmation) — always visible, never hover-only. Disabled actions explain why (for example "Managed via environment variables").
+One row per backend service (Remote channel, Push notifications, Media worker, Storage, TURN server, Database), showing status, latency, and the effective outbound proxy. Every row shows the same four actions in the same order — **Edit**, **Proxy**, **Health check**, and **Disconnect** (clear config / unlink, with confirmation) — always visible, never hover-only. Actions that cannot apply to a service stay visible but locked, with a tooltip explaining why (for example "Managed via environment variables").
 
 ### Proxies
 
-Every service can route its outbound connections through a proxy with three modes: **Inherit global**, **Direct**, or a **Custom** URL. The global proxy at the top of the tab (http/https/socks4/socks5) is inherited by services in inherit mode. Local targets (loopback, `*.internal`) always bypass it. The Remote channel row holds both of its proxies: the Telegram (MTProto) proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted — and the Songbird-to-Songbird proxy.
+Every service can route its outbound connections through a proxy with three modes: **Global mode**, **Direct**, or a **Custom** URL. The global proxy at the top of the tab (http/https/socks4/socks5) is used by services in global mode. Local targets (loopback, `*.internal`) always bypass it. The Remote channel row holds both of its proxies: the Telegram (MTProto) proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted — and the Songbird-to-Songbird proxy.
 
 Proxy edits are drafts: change them inline, then use the same Save bar as the Settings tab. Changes flagged "Restart required" (Telegram, Push, Storage, Database, and the global proxy) take effect after a server restart; the same restart prompt appears after saving. The Database proxy applies to remote PostgreSQL only (native `db:*` maintenance tooling bypasses it), and the TURN proxy covers only the Cloudflare credential API — relay media itself is unaffected.
 

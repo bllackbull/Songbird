@@ -22,7 +22,7 @@ function makeDefs({ pushEnvLocked = false, workerEnvLocked = false } = {}) {
   return [
     {
       ...base,
-      key: "OUTBOUND_PROXY_URL",
+      key: "GLOBAL_PROXY_URL",
       label: "Global outbound proxy",
       value: "",
       defaultVal: "",
@@ -174,21 +174,63 @@ describe("ServicesTab proxy editing", () => {
   test("row shows masked custom proxy state with restart label", async () => {
     mockFetch(makeDefs());
     render(<ServicesTab data={makeData()} />);
-    const row = page.getByRole("group", { name: "Push notifications" });
+    const row = page.getByRole("row", { name: /Push notifications/i });
     await expect
       .element(row.getByText("Custom · https://push.example.com:8443"))
       .toBeInTheDocument();
-    await expect.element(row.getByText("Restart required")).toBeInTheDocument();
+    // No per-row "Restart required" chip — the save flow's restart modal
+    // (after Save) is the single reminder.
+    await expect.element(row.getByText("Restart required")).not.toBeInTheDocument();
+  });
+
+  test("every row shows all four actions in edit/proxy/health/disconnect order", async () => {
+    mockFetch(makeDefs());
+    render(<ServicesTab data={makeData()} />);
+    for (const [name, base] of [
+      ["Remote channel", "Remote channel"],
+      ["Push notifications", "Push notifications"],
+      ["Media worker", "Media worker"],
+      ["Storage", "Storage"],
+      ["TURN server", "TURN server"],
+      ["Database", "Database"],
+    ]) {
+      const row = page.getByRole("group", { name });
+      const buttons = row.getByRole("button");
+      await expect.element(buttons.first()).toBeInTheDocument();
+      const labels = [];
+      for (let i = 0; i < 4; i += 1) {
+        labels.push(buttons.nth(i).element().getAttribute("aria-label"));
+      }
+      expect(labels).toEqual([
+        `Edit ${base}`,
+        `Proxy ${base}`,
+        `Health check ${base}`,
+        `Disconnect ${base}`,
+      ]);
+    }
+    // Push has nothing editable/disconnectable — locked, but present.
+    const pushRow = page.getByRole("row", { name: /Push notifications/i });
+    await expect
+      .element(pushRow.getByRole("button", { name: /edit push notifications/i }))
+      .toBeDisabled();
+    await expect
+      .element(pushRow.getByRole("button", { name: /disconnect push notifications/i }))
+      .toBeDisabled();
+    const storageRow = page.getByRole("row", { name: /Storage/i });
+    await expect
+      .element(storageRow.getByRole("button", { name: /disconnect storage/i }))
+      .toBeDisabled();
   });
 
   test("editing the push proxy URL drafts, saves via PUT, then offers restart", async () => {
     const calls = mockFetch(makeDefs());
     render(<ServicesTab data={makeData()} />);
-    const row = page.getByRole("group", { name: "Push notifications" });
+    const row = page.getByRole("row", { name: /Push notifications/i });
 
     await userEvent.click(
       row.getByRole("button", { name: /proxy push notifications/i }),
     );
+    await expect.element(row.getByText("Global mode")).toBeInTheDocument();
     const input = row.getByLabelText("Push notifications proxy URL");
     await expect.element(input).toBeInTheDocument();
     await userEvent.type(input, "https://new-proxy.example.com:9000");
@@ -210,7 +252,7 @@ describe("ServicesTab proxy editing", () => {
   test("env-locked push proxy disables the editor", async () => {
     mockFetch(makeDefs({ pushEnvLocked: true }));
     render(<ServicesTab data={makeData()} />);
-    const row = page.getByRole("group", { name: "Push notifications" });
+    const row = page.getByRole("row", { name: /Push notifications/i });
     await userEvent.click(
       row.getByRole("button", { name: /proxy push notifications/i }),
     );
@@ -224,7 +266,7 @@ describe("ServicesTab proxy editing", () => {
     const data = makeData();
     data.mediaWorker = { configured: true, reachable: true, latencyMs: 5 };
     render(<ServicesTab data={data} />);
-    const row = page.getByRole("group", { name: "Media worker" });
+    const row = page.getByRole("row", { name: /Media worker/i });
     await expect
       .element(row.getByRole("button", { name: /disconnect media worker/i }))
       .toBeDisabled();
@@ -233,7 +275,7 @@ describe("ServicesTab proxy editing", () => {
   test("draft proxy edits survive a background data refresh", async () => {
     mockFetch(makeDefs());
     render(<Harness initialData={makeData()} />);
-    const row = page.getByRole("group", { name: "Push notifications" });
+    const row = page.getByRole("row", { name: /Push notifications/i });
 
     await userEvent.click(
       row.getByRole("button", { name: /proxy push notifications/i }),

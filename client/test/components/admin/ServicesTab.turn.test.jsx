@@ -62,7 +62,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect.element(row.getByText("TURN server")).toBeInTheDocument();
     const edit = row.getByRole("button", { name: /edit turn server/i });
     await expect.element(edit).not.toBeDisabled();
@@ -93,7 +93,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect
       .element(row.getByText("Not configured", { exact: true }))
       .toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect.element(row.getByText("environment")).toBeInTheDocument();
     await expect
       .element(row.getByText("TURN settings are set in .env"))
@@ -134,7 +134,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect.element(row.getByText("TURN server")).toBeInTheDocument();
     await expect
       .element(row.getByRole("button", { name: /edit turn server/i }))
@@ -158,7 +158,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect.element(row.getByText("TURN server")).toBeInTheDocument();
     await expect
       .element(row.getByRole("button", { name: /edit turn server/i }))
@@ -184,7 +184,7 @@ describe("ServicesTab TURN server row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "TURN server" });
+    const row = page.getByRole("row", { name: /TURN server/i });
     await expect
       .element(row.getByRole("button", { name: /edit turn server/i }))
       .toBeDisabled();

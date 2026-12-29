@@ -33,10 +33,10 @@ describe("ServicesTab database row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "Database" });
+    const row = page.getByRole("row", { name: /Database/i });
     await expect.element(row.getByText("Database")).toBeInTheDocument();
     await expect
-      .element(row.getByRole("button", { name: /test database/i }))
+      .element(row.getByRole("button", { name: /health check database/i }))
       .toBeEnabled();
     await expect
       .element(row.getByText("SQLite · local · 2ms"))
@@ -46,6 +46,13 @@ describe("ServicesTab database row", () => {
       .toBeInTheDocument();
     await expect
       .element(row.getByRole("button", { name: /proxy database/i }))
+      .toBeDisabled();
+    // All four actions render on every row; inapplicable ones are locked.
+    await expect
+      .element(row.getByRole("button", { name: /edit database/i }))
+      .toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /disconnect database/i }))
       .toBeDisabled();
   });
 
@@ -60,7 +67,7 @@ describe("ServicesTab database row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "Database" });
+    const row = page.getByRole("row", { name: /Database/i });
     await expect
       .element(row.getByText("SQLite unreachable."))
       .toBeInTheDocument();
@@ -81,9 +88,9 @@ describe("ServicesTab database row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "Database" });
+    const row = page.getByRole("row", { name: /Database/i });
     await expect
-      .element(row.getByRole("button", { name: /test database/i }))
+      .element(row.getByRole("button", { name: /health check database/i }))
       .toBeEnabled();
     await expect
       .element(row.getByRole("button", { name: /proxy database/i }))
@@ -104,7 +111,7 @@ describe("ServicesTab database row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "Database" });
+    const row = page.getByRole("row", { name: /Database/i });
     await expect
       .element(row.getByText("PostgreSQL configured but unreachable."))
       .toBeInTheDocument();

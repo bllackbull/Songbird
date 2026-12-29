@@ -58,7 +58,7 @@ describe("ServicesTab Remote channel row", () => {
         })}
       />,
     );
-    const row = page.getByRole("group", { name: "Remote channel" });
+    const row = page.getByRole("row", { name: /Remote channel/i });
     await expect.element(row.getByText("Remote channel")).toBeInTheDocument();
     await expect
       .element(row.getByRole("button", { name: /edit remote channel/i }))
