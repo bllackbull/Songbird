@@ -588,23 +588,29 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               data-service-row={row.id}
               className="rounded-2xl border border-emerald-200/70 bg-white/90 dark:border-emerald-500/30 dark:bg-slate-950/50"
             >
-              <div className="space-y-2 p-4">
-                <div className="flex min-w-0 items-center gap-2.5">
+              <div className="p-4">
+                <div className="flex items-start gap-3">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
                     <Icon size={22} className={row.iconAnim || "icon-anim-sway"} />
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{row.label}</p>
-                    {row.description && (
-                      <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">{row.description}</p>
-                    )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{row.label}</p>
+                        {row.description && (
+                          <p className="truncate text-[11px] text-slate-400 dark:text-slate-500 max-[420px]:hidden">{row.description}</p>
+                        )}
+                      </div>
+                      <div className="shrink-0">
+                        <ServiceActions actions={row.actions} />
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      {row.status && <StatusBadge status={row.status} />}
+                      <span className="text-slate-500 dark:text-slate-400">{proxyStateText(row.proxy)}</span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {row.status && <StatusBadge status={row.status} />}
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">{proxyStateText(row.proxy)}</span>
-                </div>
-                <ServiceActions actions={row.actions} />
               </div>
               {expanded && (
                 <div className="border-t border-slate-100 px-4 py-3 dark:border-white/5">
