@@ -45,7 +45,7 @@ import { TelegramIcon, SongbirdIcon } from "../../icons/BrandIcons.jsx";
 import { api, cardCls, btnSecondary } from "./adminShared.js";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
-import { NumberInput, SectionHeading } from "./AdminCommon.jsx";
+import { NumberInput, SectionHeading, Toggle } from "./AdminCommon.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import Tooltip from "../common/Tooltip.jsx";
 
@@ -218,27 +218,6 @@ function EnvLockBadge({ envVar }) {
         <KeyRound size={9} /> environment
       </span>
     </Tooltip>
-  );
-}
-
-function Toggle({ checked, onChange, disabled = false }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-        disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
-      } ${
-        checked
-          ? "justify-end bg-emerald-500"
-          : "justify-start bg-slate-300 dark:bg-slate-700"
-      }`}
-    >
-      <span className="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition" />
-    </button>
   );
 }
 

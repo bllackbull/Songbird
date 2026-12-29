@@ -8,6 +8,7 @@ import {
   Globe,
   HeartPulse,
   KeyRound,
+  Link,
   LoaderCircle,
   PackageOpen,
   Pencil,
@@ -19,7 +20,7 @@ import Tooltip from "../common/Tooltip.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import { api, btnPrimary, btnSecondary, cardCls, iconBtn } from "./adminShared.js";
 import { apiFetch } from "../../api/chatApi.js";
-import { Modal } from "./AdminCommon.jsx";
+import { Modal, Toggle } from "./AdminCommon.jsx";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
@@ -517,6 +518,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   ];
 
   const globalDef = flow.defsByKey.GLOBAL_PROXY_URL;
+  const globalEnabledDef = flow.defsByKey.GLOBAL_PROXY_ENABLED;
+  const globalEnabled = globalEnabledDef
+    ? flow.effectiveValue(globalEnabledDef) === "true"
+    : true;
+  const globalLocked = Boolean(globalDef?.envLocked || globalEnabledDef?.envLocked);
   const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400";
   const tdCls = "px-4 py-2.5";
 
@@ -524,36 +530,58 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
     <div className="space-y-5">
       <AdminSaveBar flow={flow} />
 
-      <div className="space-y-2 rounded-2xl border border-emerald-200/70 bg-white/90 p-4 dark:border-emerald-500/30 dark:bg-slate-950/50">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-            <Globe size={16} className="text-emerald-600 dark:text-emerald-400" /> Global proxy
-          </span>
-          {globalDef?.envLocked && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
-              <KeyRound size={9} /> environment
-            </span>
-          )}
+      {globalDef ? (
+        <div className={cardCls}>
+          <div className="settings-row flex items-center gap-3 p-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center text-emerald-600 dark:text-emerald-400">
+              <Globe size={22} className="icon-anim-sway" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">{globalDef.label}</p>
+                {globalLocked && (
+                  <Tooltip label="GLOBAL_PROXY_URL">
+                    <span tabIndex={0} className="inline-flex cursor-help items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                      <KeyRound size={9} /> environment
+                    </span>
+                  </Tooltip>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">{globalDef.description}</p>
+            </div>
+            <div className="shrink-0">
+              <Toggle
+                ariaLabel="Global proxy"
+                checked={globalEnabled}
+                disabled={globalLocked}
+                onChange={(on) => flow.setValue("GLOBAL_PROXY_ENABLED", on ? "true" : "false")}
+              />
+            </div>
+          </div>
+          <div className={`settings-row flex items-start gap-3 border-t px-4 py-3 border-emerald-100 dark:border-emerald-500/20 ${globalEnabled ? "" : "opacity-40"}`}>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
+              <Link size={20} className="icon-anim-swing" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Proxy URL</p>
+              <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+                HTTPS, SOCKS4, or SOCKS5 proxy address.
+              </p>
+              <input
+                type="text"
+                value={flow.effectiveValue(globalDef)}
+                disabled={globalLocked || !globalEnabled}
+                onChange={(e) => flow.setValue("GLOBAL_PROXY_URL", e.target.value)}
+                placeholder="http://proxy.example.com:8080"
+                aria-label="Global proxy URL"
+                className="mt-2 w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+              />
+            </div>
+          </div>
         </div>
-        {globalDef ? (
-          <>
-            <input
-              type="text"
-              value={flow.effectiveValue(globalDef)}
-              disabled={globalDef.envLocked}
-              onChange={(e) => flow.setValue("GLOBAL_PROXY_URL", e.target.value)}
-              placeholder="http://proxy.example.com:8080"
-              aria-label="Global proxy URL"
-              className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
-            />
-            <p className="text-[11px] text-slate-400 dark:text-slate-500">
-              Services without their own proxy URL use this (http/https/socks4/socks5). Local targets always bypass it.
-            </p>
-          </>
-        ) : (
-          <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>
-        )}
-      </div>
+      ) : (
+        <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>
+      )}
 
       {/* Mobile cards */}
       <div className="space-y-2 sm:hidden">

@@ -456,6 +456,29 @@ export function NumberInput({ value, onChange, min, max, disabled = false, ariaL
 }
 
 
+export function Toggle({ checked, onChange, disabled = false, ariaLabel }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
+        disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+      } ${
+        checked
+          ? "justify-end bg-emerald-500"
+          : "justify-start bg-slate-300 dark:bg-slate-700"
+      }`}
+    >
+      <span className="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition" />
+    </button>
+  );
+}
+
+
 // ─── Modals ────────────────────────────────────────────────────────────────────
 
 export function Modal({ title, onClose, children, wide = false }) {
