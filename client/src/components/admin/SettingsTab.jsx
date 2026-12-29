@@ -174,7 +174,6 @@ const SETTING_ICON_ANIM = {
 const GROUP_MASTER = {
   uploads:        "FILE_UPLOAD",
   remote_channel: "REMOTE_CHANNEL",
-  storage:        "WORKER_URL",
   calls:          "CALL",
 };
 
@@ -834,8 +833,10 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
     }
   };
 
-  // Group and sort
+  // Group and sort. WORKER_URL moved to the Services tab Media worker
+  // Edit modal (single editing surface, like the proxy keys).
   const grouped = settings.reduce((acc, def) => {
+    if (def.key === "WORKER_URL") return acc;
     const g = def.group ?? "other";
     if (!acc[g]) acc[g] = [];
     acc[g].push(def);

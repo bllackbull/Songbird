@@ -154,6 +154,8 @@ describe("ServicesTab proxy editing", () => {
     await userEvent.click(row.getByRole("button", { name: /edit media worker/i }));
     let dialog = page.getByRole("dialog", { name: /media worker/i });
     await expect.element(dialog.getByLabelText("Media worker URL")).toBeInTheDocument();
+    // Same hint text as the original Settings-tab Worker URL option.
+    await expect.element(dialog.getByText("Base URL of the external media worker.")).toBeInTheDocument();
     await expect.element(dialog.getByLabelText("Media worker proxy URL")).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
 

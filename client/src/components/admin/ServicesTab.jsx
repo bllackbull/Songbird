@@ -29,7 +29,7 @@ import TurnSetupModal from "./TurnSetupModal.jsx";
 
 const PROXY_META = {
   telegram: { urlKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_URL", label: "Telegram (MTProto) Proxy" },
-  songbirdRemote: { urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL", label: "Songbird-to-Songbird Proxy" },
+  songbirdRemote: { urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL", label: "Songbird Proxy" },
   push: { urlKey: "PUSH_PROXY_URL", label: "Push notifications Proxy" },
   storage: { urlKey: "STORAGE_PROXY_URL", label: "Object storage Proxy" },
   worker: { urlKey: "WORKER_PROXY_URL", label: "Media worker Proxy" },
@@ -431,7 +431,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             aria-label="Media worker URL"
             className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
           />
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">Empty = local worker.</p>
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">Base URL of the external media worker.</p>
         </div>
       ) : (
         <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>
