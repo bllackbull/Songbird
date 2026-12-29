@@ -6,7 +6,7 @@
  * mtproxy/webproxy are Telegram-only formats and unresolvable elsewhere.
  */
 import { ProxyAgent } from "undici";
-import { getSetting as defaultGetSetting, DEFS_BY_KEY } from "./appSettings.js";
+import { getSetting as defaultGetSetting, DEFS_BY_KEY, isSettingEnvLocked } from "./appSettings.js";
 
 export const PROXY_SERVICES = {
   telegram: {
@@ -59,10 +59,11 @@ export function resolveProxyUrl(
   const customUrl = String(getSetting(def.urlKey) || "").trim();
   const globalEnabledRaw = getSetting("GLOBAL_PROXY_ENABLED");
   const globalEnabled =
-    globalEnabledRaw !== false &&
-    globalEnabledRaw !== "false" &&
-    globalEnabledRaw !== "0" &&
-    globalEnabledRaw !== 0;
+    isSettingEnvLocked("GLOBAL_PROXY_URL") ||
+    (globalEnabledRaw !== false &&
+      globalEnabledRaw !== "false" &&
+      globalEnabledRaw !== "0" &&
+      globalEnabledRaw !== 0);
   const url =
     customUrl ||
     (globalEnabled ? String(getSetting("GLOBAL_PROXY_URL") || "").trim() : "");

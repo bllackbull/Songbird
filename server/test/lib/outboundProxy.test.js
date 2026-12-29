@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi, afterEach } from "vitest";
 import {
   isBypassHost,
   resolveProxyUrl,
@@ -78,6 +78,18 @@ describe("resolveProxyUrl", () => {
       "https://push.example.com:8443",
     );
     expect(describeProxy("worker", get).effective).toBe("direct");
+  });
+
+  test("env-set global URL forces global on regardless of the toggle setting", () => {
+    vi.stubEnv("GLOBAL_PROXY_URL", "http://env-global.example.com:8080");
+    const get = getter({
+      GLOBAL_PROXY_URL: "http://env-global.example.com:8080",
+      GLOBAL_PROXY_ENABLED: false,
+    });
+    expect(
+      resolveProxyUrl("worker", "https://worker.example.com/health", get),
+    ).toBe("http://env-global.example.com:8080");
+    vi.unstubAllEnvs();
   });
 
   test("empty resolved value means direct", () => {

@@ -182,6 +182,8 @@ describe("validateSetting — proxy URLs and modes", () => {
     const def = SETTING_DEFS.find((d) => d.key === "GLOBAL_PROXY_ENABLED");
     expect(def).toBeDefined();
     expect(def.defaultVal).toBe(false);
+    // UI-only toggle: deliberately no environment variable.
+    expect(def.envKey).toBeUndefined();
   });
 
   test("GLOBAL_PROXY_ENABLED is a bool setting", () => {

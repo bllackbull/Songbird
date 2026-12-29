@@ -351,7 +351,7 @@ export const SETTING_DEFS = [
     label: "Global proxy enabled",
     description: "Master switch for the global proxy. Off = direct connections; the URL above is kept.",
     group: "proxy",
-    envKey: "GLOBAL_PROXY_ENABLED",
+    // No envKey on purpose: the toggle is an admin-panel-only switch.
     defaultVal: false,
     restart: true, // baked clients only pick the change up on restart
   },
@@ -686,6 +686,11 @@ const _cache = {};
 // Returns true if at least one of the def's envKey names exists in process.env
 // with a non-empty value. This is how we distinguish "env explicitly set" from
 // "env absent, falling back to hardcoded default".
+
+export function isSettingEnvLocked(key) {
+  const def = DEFS_BY_KEY[key];
+  return def ? isEnvExplicitlySet(def) : false;
+}
 
 function isEnvExplicitlySet(def) {
   const keys = Array.isArray(def.envKey)
