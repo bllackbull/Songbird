@@ -67,6 +67,14 @@ export function useAdminSaveFlow({ defs = [], onSaved, onSaveExtra } = {}) {
     const savedKeys = dirtyKeys;
     const updates = {};
     for (const key of savedKeys) updates[key] = localVals[key];
+    // Global proxy: enabling it with an empty URL is a no-op — persist it
+    // back off so the toggle never stays on with nothing to use.
+    if (updates.GLOBAL_PROXY_ENABLED === "true") {
+      const urlVal =
+        updates.GLOBAL_PROXY_URL ??
+        String(defsByKey.GLOBAL_PROXY_URL?.value ?? defsByKey.GLOBAL_PROXY_URL?.defaultVal ?? "");
+      if (!String(urlVal).trim()) updates.GLOBAL_PROXY_ENABLED = "false";
+    }
     try {
       const r = await api.put("/api/admin/settings", { settings: updates });
       if (!r.ok) {

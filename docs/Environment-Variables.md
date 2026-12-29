@@ -74,7 +74,7 @@ nano .env
 | `REMOTE_CHANNEL_TELEGRAM_PROXY_URL` | `string` | `""` | Telegram MTProto proxy URL. (`REMOTE_CHANNEL_PROXY_URL` is supported as a legacy fallback.) |
 | `REMOTE_CHANNEL_SONGBIRD_PROXY_URL` | `string` | `""` | HTTP/HTTPS proxy for outbound requests from this server to remote Songbird servers. |
 | `GLOBAL_PROXY_URL` | `string` | `""` | Global proxy (http/https/socks4/socks5) used by any service without its own proxy URL. `PROXY_URL` is accepted as an alias. Restart required for baked clients. |
-| `GLOBAL_PROXY_ENABLED` | `boolean` | `true` | Master switch for the global proxy. Turn it off to disable without clearing `GLOBAL_PROXY_URL`. Restart required for baked clients. |
+| `GLOBAL_PROXY_ENABLED` | `boolean` | `false` | Master switch for the global proxy (off by default). Turn it on with a `GLOBAL_PROXY_URL` set to use it; turning it off keeps the URL. Restart required for baked clients. |
 | `WORKER_PROXY_URL` | `string` | `""` | Proxy for requests to a remote media worker. Local workers bypass it. |
 | `TURN_PROXY_URL` | `string` | `""` | Proxy for the Cloudflare TURN credential API only; relay media is unaffected. |
 | `DATABASE_PROXY_URL` | `string` | `""` | Proxy for a remote PostgreSQL connection only. Ignored for SQLite/local Postgres; native `db:*` tooling bypasses it. Restart required. |

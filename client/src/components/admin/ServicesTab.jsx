@@ -550,7 +550,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 <Toggle
                   ariaLabel="Global proxy"
                   checked={globalEnabled}
-                  disabled={globalLocked}
+                  disabled={globalEnabledDef?.envLocked}
                   onChange={(on) => flow.setValue("GLOBAL_PROXY_ENABLED", on ? "true" : "false")}
                 />
               </div>

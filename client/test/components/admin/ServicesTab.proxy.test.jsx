@@ -16,7 +16,7 @@ function makeDefs({ pushEnvLocked = false, workerEnvLocked = false } = {}) {
   const base = { type: "string", group: "proxy", nullable: true, envLocked: false };
   return [
     { ...base, key: "GLOBAL_PROXY_URL", label: "Global proxy", value: "", defaultVal: "", restart: true },
-    { ...base, key: "GLOBAL_PROXY_ENABLED", label: "Global proxy enabled", value: true, defaultVal: true, type: "bool", restart: true },
+    { ...base, key: "GLOBAL_PROXY_ENABLED", label: "Global proxy enabled", value: false, defaultVal: false, type: "bool", restart: true },
     { ...base, key: "PUSH_PROXY_URL", label: "Push notification proxy", value: "", defaultVal: "", restart: true, envLocked: pushEnvLocked },
     { ...base, key: "WORKER_PROXY_URL", label: "Media worker proxy", value: "", defaultVal: "" },
     { ...base, key: "WORKER_URL", label: "External media worker URL", value: "", defaultVal: "", envLocked: workerEnvLocked },
@@ -174,6 +174,7 @@ describe("ServicesTab proxy editing", () => {
   test("global proxy toggle off retains the URL and saves only the toggle", async () => {
     const defs = makeDefs();
     defs.find((d) => d.key === "GLOBAL_PROXY_URL").value = "http://global.example.com:8080";
+    defs.find((d) => d.key === "GLOBAL_PROXY_ENABLED").value = true;
     const calls = mockFetch(defs);
     render(<ServicesTab data={makeData()} />);
 
@@ -188,6 +189,20 @@ describe("ServicesTab proxy editing", () => {
     expect(put.body.settings.GLOBAL_PROXY_URL).toBeUndefined();
   });
 
+  test("enabling global proxy with an empty URL saves back as off", async () => {
+    const calls = mockFetch(makeDefs());
+    render(<ServicesTab data={makeData()} />);
+
+    const toggle = page.getByRole("switch", { name: /global proxy/i });
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(toggle);
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put.body.settings.GLOBAL_PROXY_ENABLED).toBe("false");
+    await expect.element(page.getByRole("switch", { name: /global proxy/i })).toHaveAttribute("aria-checked", "false");
+  });
+
   test("env-set global proxy locks the toggle and input with an environment badge", async () => {
     const defs = makeDefs();
     const globalDef = defs.find((d) => d.key === "GLOBAL_PROXY_URL");
@@ -198,7 +213,7 @@ describe("ServicesTab proxy editing", () => {
 
     await expect
       .element(page.getByRole("switch", { name: /global proxy/i }))
-      .toBeDisabled();
+      .toBeEnabled();
     await expect.element(page.getByLabelText("Global proxy URL")).toBeDisabled();
     await expect.element(page.getByText("environment")).toBeInTheDocument();
   });
