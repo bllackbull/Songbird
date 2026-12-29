@@ -422,8 +422,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
       editContent: flow.defsByKey.WORKER_URL ? (
-        <div className="-mx-5 -mt-5">
-          <div className="settings-row flex items-start gap-3 px-5 py-3">
+        <div className="space-y-3">
+          <div className={cardCls}>
+          <div className="settings-row flex items-start gap-3 p-4">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
               <Link size={20} className="icon-anim-swing" />
             </div>
@@ -450,8 +451,10 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               />
             </div>
           </div>
+          </div>
           {flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS && (
-            <div className="settings-row flex items-center gap-3 border-t px-5 py-3 border-emerald-100 dark:border-emerald-500/20">
+            <div className={cardCls}>
+            <div className="settings-row flex items-center gap-3 p-4">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 dark:text-slate-500">
                 <Clock12 size={20} className="icon-anim-swing" />
               </div>
@@ -480,6 +483,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                   disabled={flow.defsByKey.STORAGE_PROCESSING_TIMEOUT_MS.envLocked}
                 />
               </div>
+            </div>
             </div>
           )}
         </div>
