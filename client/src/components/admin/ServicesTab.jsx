@@ -19,7 +19,6 @@ import Tooltip from "../common/Tooltip.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import { api, cardCls, iconBtn } from "./adminShared.js";
 import { apiFetch } from "../../api/chatApi.js";
-import { SectionHeading } from "./AdminCommon.jsx";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
@@ -387,7 +386,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "edit", label: "Edit Remote channel", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
         { id: "proxy", label: "Proxy Remote channel", icon: Globe, onClick: () => toggleProxy("remoteChannel") },
         { id: "health", label: "Health check Remote channel", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
-        { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setConfirmDisconnect("remote") },
+        { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
       ],
       editor: (
         <div className="space-y-4">
@@ -539,10 +538,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <SectionHeading>Services</SectionHeading>
-        <AdminSaveBar flow={flow} />
-      </div>
+      <AdminSaveBar flow={flow} />
 
       <div className="space-y-2 rounded-2xl border border-emerald-200/70 bg-white/90 p-4 dark:border-emerald-500/30 dark:bg-slate-950/50">
         <div className="flex flex-wrap items-center gap-2">

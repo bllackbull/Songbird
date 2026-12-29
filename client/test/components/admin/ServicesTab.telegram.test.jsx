@@ -71,4 +71,25 @@ describe("ServicesTab Remote channel row", () => {
       .element(row.getByText("Telegram credentials are set in .env"))
       .toBeInTheDocument();
   });
+
+  test("unlinked Telegram locks Disconnect", async () => {
+    mockFetch();
+    render(
+      <ServicesTab
+        data={makeData({
+          enabled: true,
+          telegramConfigured: false,
+          telegramConnected: false,
+          telegramManagedByEnv: false,
+        })}
+      />,
+    );
+    const row = page.getByRole("row", { name: /remote channel/i });
+    await expect
+      .element(row.getByRole("button", { name: /disconnect remote channel/i }))
+      .toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /edit remote channel/i }))
+      .not.toBeDisabled();
+  });
 });
