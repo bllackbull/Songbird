@@ -16,9 +16,16 @@ export function setDatabaseProxyResolver(fn) {
 }
 
 function isLoopbackOrInternalHost(host) {
+  // Mirror of outboundProxy.isBypassHost (kept local to avoid the
+  // knex → appSettings import cycle): loopback, dotless compose names,
+  // *.internal/*.local, RFC1918 and link-local targets connect directly.
   const h = String(host || "").trim().toLowerCase();
-  return !h || h === "localhost" || h.startsWith("127.") || h === "::1"
-    || h.endsWith(".internal") || h.endsWith(".local");
+  if (!h) return true;
+  if (h === "localhost" || h === "::1" || !h.includes(".")) return true;
+  if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.")) return true;
+  if (h.endsWith(".internal") || h.endsWith(".local")) return true;
+  const m172 = /^172\.(\d{1,3})\./.exec(h);
+  return Boolean(m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31);
 }
 
 // node-pg returns BIGINT (int8) columns as strings by default, but "0" is

@@ -435,7 +435,8 @@ const storageProvider = createStorageProvider({
   // Admin-panel DB values win when the env var is absent (getSetting resolves
   // env → DB → default). Restart required — S3 client is constructed once.
   STORAGE_EXPIRES_IN: getSetting("STORAGE_EXPIRES_IN"),
-  STORAGE_PROXY_URL: resolveProxyUrl("storage") || process.env.STORAGE_PROXY_URL,
+  STORAGE_PROXY_URL: resolveProxyUrl("storage", process.env.STORAGE_ENDPOINT),
+  proxyUrl: resolveProxyUrl("storage", process.env.STORAGE_ENDPOINT),
 });
 
 // Self-configure bucket CORS for browser presigned uploads (remote driver

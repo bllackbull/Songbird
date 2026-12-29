@@ -865,8 +865,15 @@ export function validateSetting(key, raw) {
   if (Array.isArray(def.options) && !def.options.includes(s))
     return { valid: false, error: `Invalid value. Expected one of: ${def.options.join(", ")}.` };
   if (key.endsWith("_PROXY_URL") && s !== "") {
+    // socks4 only where the client stack supports it (https-proxy-agent /
+    // MTProto / pg relay); undici fetch dispatchers are socks5-only.
+    const socks4Keys = new Set([
+      "PUSH_PROXY_URL", "STORAGE_PROXY_URL", "DATABASE_PROXY_URL",
+      "REMOTE_CHANNEL_TELEGRAM_PROXY_URL",
+    ]);
     const allowed = [
-      "http:", "https:", "socks4:", "socks5:", "socks:",
+      "http:", "https:", "socks5:", "socks:",
+      ...(socks4Keys.has(key) ? ["socks4:"] : []),
       ...(key === "REMOTE_CHANNEL_TELEGRAM_PROXY_URL" ? ["mtproxy:", "webproxy:"] : []),
     ];
     let protocol = null;

@@ -32,8 +32,13 @@ export function isBypassHost(hostname) {
     .replace(/^\[|\]$/g, "");
   if (!host) return false;
   if (host === "localhost" || host === "::1" || host === "0.0.0.0") return true;
+  if (!host.includes(".")) return true; // dotless names: compose services ("postgres", "db")
   if (host.startsWith("127.")) return true;
   if (host.endsWith(".internal") || host.endsWith(".local")) return true;
+  // RFC1918 + link-local are LAN-reachable by definition; proxying them breaks boot/peers.
+  if (host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.")) return true;
+  const m172 = /^172\.(\d{1,3})\./.exec(host);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
   return false;
 }
 
@@ -71,6 +76,13 @@ export function resolveProxyUrl(
   if (
     (protocol === "mtproxy:" || protocol === "webproxy:") &&
     service !== "telegram"
+  )
+    return null;
+  // undici ProxyAgent (fetch dispatcher) has no SOCKS4; agent-based clients
+  // (push/storage/telegram/database relay) support it, fetch clients don't.
+  if (
+    protocol === "socks4:" &&
+    ["worker", "turnApi", "songbirdRemote"].includes(service)
   )
     return null;
   return url;

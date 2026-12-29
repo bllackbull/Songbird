@@ -12,7 +12,13 @@ import path from "node:path";
 import multer from "multer";
 import { execFile } from "node:child_process";
 import { checkTurnHealth } from "../lib/turnHealth.js";
-import { fetchViaProxy, describeProxy, PROXY_SERVICES, isBypassHost } from "../lib/outboundProxy.js";
+import { fetchViaProxy, describeProxy, PROXY_SERVICES, isBypassHost, maskedProxyLabel } from "../lib/outboundProxy.js";
+
+// Audit details for a settings write: proxy URLs are masked (host only).
+function auditDetailsFor(key, value) {
+  const v = String(value ?? "");
+  return key.endsWith("_PROXY_URL") ? (maskedProxyLabel(v) || "(invalid proxy URL)") : v;
+}
 import { getTurnMode } from "../lib/turnConfig.js";
 
 // Recursive uploads sizing is expensive; serve a short-lived cache so dashboard
@@ -2140,7 +2146,7 @@ function registerAdminPanelRoutes(app, deps) {
       log(session, "settings.update", {
         targetType: "system",
         targetLabel: key,
-        details: String(updates[key]),
+        details: auditDetailsFor(key, updates[key]),
       });
     });
     if (!result.ok) {
@@ -2166,7 +2172,7 @@ function registerAdminPanelRoutes(app, deps) {
     log(session, "settings.update", {
       targetType: "system",
       targetLabel: key,
-      details: String(rawValue),
+      details: auditDetailsFor(key, rawValue),
     });
     res.json({ ok: true, key, value: result.value, settings: getAllSettings() });
   });
