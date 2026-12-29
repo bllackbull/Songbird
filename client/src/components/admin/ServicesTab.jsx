@@ -17,8 +17,9 @@ import {
 import { TelegramIcon } from "../../icons/BrandIcons.jsx";
 import Tooltip from "../common/Tooltip.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
-import { api, cardCls, iconBtn } from "./adminShared.js";
+import { api, btnPrimary, btnSecondary, cardCls, iconBtn } from "./adminShared.js";
 import { apiFetch } from "../../api/chatApi.js";
+import { Modal } from "./AdminCommon.jsx";
 import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
 import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
 import RemoteChannelSetupModal from "./RemoteChannelSetupModal.jsx";
@@ -27,13 +28,13 @@ import TurnSetupModal from "./TurnSetupModal.jsx";
 // ─── Proxy metadata (mirrors server/lib/outboundProxy.js PROXY_SERVICES) ─────
 
 const PROXY_META = {
-  telegram: { urlKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_URL", modeKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_MODE", label: "Telegram (MTProto)" },
-  songbirdRemote: { urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL", modeKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_MODE", label: "Songbird-to-Songbird" },
-  push: { urlKey: "PUSH_PROXY_URL", modeKey: "PUSH_PROXY_MODE", label: "Push notifications" },
-  storage: { urlKey: "STORAGE_PROXY_URL", modeKey: "STORAGE_PROXY_MODE", label: "Object storage" },
-  worker: { urlKey: "WORKER_PROXY_URL", modeKey: "WORKER_PROXY_MODE", label: "Media worker" },
-  turnApi: { urlKey: "TURN_PROXY_URL", modeKey: "TURN_PROXY_MODE", label: "TURN API (Cloudflare)" },
-  database: { urlKey: "DATABASE_PROXY_URL", modeKey: "DATABASE_PROXY_MODE", label: "Database" },
+  telegram: { urlKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_URL", label: "Telegram (MTProto)" },
+  songbirdRemote: { urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL", label: "Songbird-to-Songbird" },
+  push: { urlKey: "PUSH_PROXY_URL", label: "Push notifications" },
+  storage: { urlKey: "STORAGE_PROXY_URL", label: "Object storage" },
+  worker: { urlKey: "WORKER_PROXY_URL", label: "Media worker" },
+  turnApi: { urlKey: "TURN_PROXY_URL", label: "TURN API (Cloudflare)" },
+  database: { urlKey: "DATABASE_PROXY_URL", label: "Database" },
 };
 
 // ─── Status badge — mirrors ActionsTab ───────────────────────────────────────
@@ -83,56 +84,53 @@ function proxyStateText(proxy) {
 
 // ─── Inline proxy editor (draft-backed by useAdminSaveFlow) ──────────────────
 
-function ProxyEditor({ service, flow, note }) {
+function maskProxyUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`;
+  } catch {
+    return String(url || "");
+  }
+}
+
+function ProxyUrlField({ service, flow, note }) {
   const meta = PROXY_META[service];
   const urlDef = flow.defsByKey[meta.urlKey];
-  const modeDef = flow.defsByKey[meta.modeKey];
   if (!urlDef) {
     return <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>;
   }
-  const envLocked = Boolean(urlDef.envLocked || modeDef?.envLocked);
-  const mode = modeDef ? flow.effectiveValue(modeDef) : "inherit";
-  const radioName = `proxy-mode-${service}`;
+  const envLocked = Boolean(urlDef.envLocked);
+  const custom = flow.effectiveValue(urlDef);
+  const globalDef = flow.defsByKey.GLOBAL_PROXY_URL;
+  const globalVal = globalDef ? flow.effectiveValue(globalDef) : "";
+  const modeText = custom.trim()
+    ? "Mode: Custom"
+    : globalVal.trim()
+      ? `Mode: Global · ${maskProxyUrl(globalVal)}`
+      : "Mode: Direct";
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{meta.label}</span>
+        <span className="text-[11px] text-slate-400 dark:text-slate-500">{modeText}</span>
         {envLocked && (
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
             <KeyRound size={9} /> environment
           </span>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1" role="radiogroup" aria-label={`${meta.label} proxy mode`}>
-        {[
-          ["inherit", "Global mode"],
-          ["direct", "Direct"],
-          ["custom", "Custom"],
-        ].map(([value, label]) => (
-          <label key={value} className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-            <input
-              type="radio"
-              name={radioName}
-              value={value}
-              checked={mode === value}
-              disabled={envLocked}
-              onChange={() => flow.setValue(meta.modeKey, value)}
-              className="accent-emerald-500"
-            />
-            {label}
-          </label>
-        ))}
-      </div>
       <input
         type="text"
-        value={flow.effectiveValue(urlDef)}
-        disabled={envLocked || mode !== "custom"}
+        value={custom}
+        disabled={envLocked}
         onChange={(e) => flow.setValue(meta.urlKey, e.target.value)}
         placeholder="http://proxy.example.com:8080"
         aria-label={`${meta.label} proxy URL`}
         className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
       />
-      {note && <p className="text-[11px] text-slate-400 dark:text-slate-500">{note}</p>}
+      <p className="text-[11px] text-slate-400 dark:text-slate-500">
+        Leave empty to use the global proxy.{note ? ` ${note}` : ""}
+      </p>
     </div>
   );
 }
@@ -178,7 +176,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [turnSetupOpen, setTurnSetupOpen] = useState(false);
   const [defs, setDefs] = useState([]);
-  const [expandedRow, setExpandedRow] = useState(null);
+  const [settingsRow, setSettingsRow] = useState(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(null);
   const [busyAction, setBusyAction] = useState(null);
   const [statusTimers] = useState(() => new Map());
@@ -360,8 +358,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
     },
   };
 
-  const toggleProxy = (rowId) =>
-    setExpandedRow((prev) => (prev === rowId ? null : rowId));
+  const openSettings = (rowId) => setSettingsRow(rowId);
+  const handleModalSave = async () => {
+    await flow.save();
+    setSettingsRow(null);
+  };
 
   // ── Row descriptors (single model for mobile cards + desktop table) ───────
 
@@ -384,14 +385,14 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               : null),
       actions: [
         { id: "edit", label: "Edit Remote channel", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
-        { id: "proxy", label: "Proxy Remote channel", icon: Globe, onClick: () => toggleProxy("remoteChannel") },
+        { id: "proxy", label: "Proxy Remote channel", icon: Globe, onClick: () => openSettings("remoteChannel") },
         { id: "health", label: "Health check Remote channel", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
         { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
       ],
       editor: (
         <div className="space-y-4">
-          <ProxyEditor service="telegram" flow={flow} note="Also accepts mtproxy:// and webproxy:// links (Telegram only)." />
-          <ProxyEditor service="songbirdRemote" flow={flow} note="Used for outbound requests to remote Songbird instances." />
+          <ProxyUrlField service="telegram" flow={flow} note="Also accepts mtproxy:// and webproxy:// links (Telegram only)." />
+          <ProxyUrlField service="songbirdRemote" flow={flow} note="Used for outbound requests to remote Songbird instances." />
         </div>
       ),
     },
@@ -414,11 +415,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           : null),
       actions: [
         { id: "edit", label: "Edit Push notifications", icon: Pencil, disabled: true, reason: "No editable settings", onClick: () => {} },
-        { id: "proxy", label: "Proxy Push notifications", icon: Globe, onClick: () => toggleProxy("push") },
+        { id: "proxy", label: "Proxy Push notifications", icon: Globe, onClick: () => openSettings("push") },
         { id: "health", label: "Health check Push notifications", icon: HeartPulse, disabled: !push?.configured, reason: !push?.configured ? "Push notifications are not configured" : null, onClick: testViaPost("push", "/api/admin/push/test", "Sent") },
         { id: "disconnect", label: "Disconnect Push notifications", icon: Unplug, danger: true, disabled: true, reason: "Nothing to disconnect", onClick: () => {} },
       ],
-      editor: <ProxyEditor service="push" flow={flow} />,
+      editor: <ProxyUrlField service="push" flow={flow} />,
     },
     {
       id: "mediaWorker",
@@ -434,8 +435,8 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             : { type: "error", label: "Inactive" }
           : null),
       actions: [
-        { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => toggleProxy("mediaWorker") },
-        { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => toggleProxy("mediaWorker") },
+        { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker") },
+        { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => openSettings("mediaWorker") },
         { id: "health", label: "Health check Media worker", icon: HeartPulse, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
@@ -456,7 +457,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               <p className="text-[11px] text-slate-400 dark:text-slate-500">Empty = local worker.</p>
             </div>
           )}
-          <ProxyEditor service="worker" flow={flow} note="Local workers (127.0.0.1) bypass the proxy." />
+          <ProxyUrlField service="worker" flow={flow} note="Local workers (127.0.0.1) bypass the proxy." />
         </div>
       ),
     },
@@ -475,11 +476,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           : null),
       actions: [
         { id: "edit", label: "Edit Storage", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
-        { id: "proxy", label: "Proxy Storage", icon: Globe, onClick: () => toggleProxy("storage") },
+        { id: "proxy", label: "Proxy Storage", icon: Globe, onClick: () => openSettings("storage") },
         { id: "health", label: "Health check Storage", icon: HeartPulse, onClick: testByRefresh("storage", (p) => p?.storage?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
         { id: "disconnect", label: "Disconnect Storage", icon: Unplug, danger: true, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
       ],
-      editor: <ProxyEditor service="storage" flow={flow} note="Covers server-side S3 operations; browser uploads go direct." />,
+      editor: <ProxyUrlField service="storage" flow={flow} note="Covers server-side S3 operations; browser uploads go direct." />,
     },
     {
       id: "turn",
@@ -501,11 +502,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 : null),
       actions: [
         { id: "edit", label: "Edit TURN server", icon: Pencil, disabled: turnDisabled, reason: turnDisabled ? "TURN is disabled in settings" : null, onClick: () => setTurnSetupOpen(true) },
-        { id: "proxy", label: "Proxy TURN server", icon: Globe, onClick: () => toggleProxy("turn") },
+        { id: "proxy", label: "Proxy TURN server", icon: Globe, onClick: () => openSettings("turn") },
         { id: "health", label: "Health check TURN server", icon: HeartPulse, disabled: turnDisabled || !isTurnConfigured, reason: turnDisabled ? "TURN is disabled in settings" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: testViaPost("turn", "/api/admin/turn/test", "Reachable") },
         { id: "disconnect", label: "Disconnect TURN server", icon: Unplug, danger: true, disabled: turnDisabled || !isTurnConfigured || turnEnvManaged || busyAction === "turn", reason: turnEnvManaged ? "Managed via environment variables" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: () => setConfirmDisconnect("turn") },
       ],
-      editor: <ProxyEditor service="turnApi" flow={flow} note="Applies to the Cloudflare TURN API only; relay media is unaffected." />,
+      editor: <ProxyUrlField service="turnApi" flow={flow} note="Applies to the Cloudflare TURN API only; relay media is unaffected." />,
     },
     {
       id: "database",
@@ -524,11 +525,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             : null),
       actions: [
         { id: "edit", label: "Edit Database", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
-        { id: "proxy", label: "Proxy Database", icon: Globe, disabled: !databaseRemote, reason: "Proxy applies to remote PostgreSQL only", onClick: () => toggleProxy("database") },
+        { id: "proxy", label: "Proxy Database", icon: Globe, disabled: !databaseRemote, reason: "Proxy applies to remote PostgreSQL only", onClick: () => openSettings("database") },
         { id: "health", label: "Health check Database", icon: HeartPulse, disabled: !isDatabaseConfigured, onClick: testByRefresh("database", (p) => p?.database?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
         { id: "disconnect", label: "Disconnect Database", icon: Unplug, danger: true, disabled: true, reason: "Database cannot be disconnected", onClick: () => {} },
       ],
-      editor: <ProxyEditor service="database" flow={flow} note="Native db:* maintenance tooling (pg_dump etc.) bypasses this proxy." />,
+      editor: <ProxyUrlField service="database" flow={flow} note="Native db:* maintenance tooling (pg_dump etc.) bypasses this proxy." />,
     },
   ];
 
@@ -563,7 +564,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
             />
             <p className="text-[11px] text-slate-400 dark:text-slate-500">
-              Used by services in global mode (http/https/socks4/socks5). Local targets always bypass it.
+              Services without their own proxy URL use this (http/https/socks4/socks5). Local targets always bypass it.
             </p>
           </>
         ) : (
@@ -575,7 +576,6 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       <div className="space-y-2 sm:hidden">
         {rows.map((row) => {
           const Icon = row.icon;
-          const expanded = expandedRow === row.id;
           return (
             <div
               key={row.id}
@@ -608,11 +608,6 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                   </div>
                 </div>
               </div>
-              {expanded && (
-                <div className="border-t border-slate-100 px-4 py-3 dark:border-white/5">
-                  {row.editor}
-                </div>
-              )}
             </div>
           );
         })}
@@ -633,8 +628,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             <tbody className="divide-y divide-slate-50 dark:divide-white/4">
               {rows.map((row) => {
                 const Icon = row.icon;
-                const expanded = expandedRow === row.id;
-                return (
+                      return (
                   <Fragment key={row.id}>
                     <tr key={row.id} className="hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5">
                       <td className={tdCls}>
@@ -660,13 +654,6 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                         <ServiceActions actions={row.actions} />
                       </td>
                     </tr>
-                    {expanded && (
-                      <tr key={`${row.id}-editor`}>
-                        <td colSpan={4} className="border-t border-slate-100 px-4 py-3 dark:border-white/5">
-                          {row.editor}
-                        </td>
-                      </tr>
-                    )}
                   </Fragment>
                 );
               })}
@@ -674,6 +661,35 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           </table>
         </div>
       </div>
+
+      {settingsRow && (() => {
+        const row = rows.find((r) => r.id === settingsRow);
+        if (!row) return null;
+        return (
+          <Modal title={`${row.label} settings`} onClose={() => setSettingsRow(null)}>
+            <div className="space-y-4">
+              {row.editor}
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSettingsRow(null)}
+                  className={btnSecondary + " disabled:cursor-not-allowed disabled:opacity-50"}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleModalSave}
+                  disabled={flow.saving || !flow.hasDirty}
+                  className={btnPrimary + " disabled:cursor-not-allowed disabled:opacity-50"}
+                >
+                  {flow.saving ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
 
       <RemoteChannelSetupModal
         open={setupOpen}

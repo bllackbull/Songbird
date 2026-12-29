@@ -116,7 +116,7 @@ One row per backend service (Remote channel, Push notifications, Media worker, S
 
 ### Proxies
 
-Every service can route its outbound connections through a proxy with three modes: **Global mode**, **Direct**, or a **Custom** URL. The global proxy at the top of the tab (http/https/socks4/socks5) is used by services in global mode. Local targets (loopback, `*.internal`) always bypass it. The Remote channel row holds both of its proxies: the Telegram (MTProto) proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted — and the Songbird-to-Songbird proxy.
+Every service can set its own proxy URL (Edit/Proxy buttons open a settings modal). Resolution is implicit: a service's own URL when set (**Custom**), otherwise the global proxy at the top of the tab when set (**Global**), otherwise a direct connection. Local targets (loopback, `*.internal`) always bypass it. The Remote channel row holds both of its proxies: the Telegram (MTProto) proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted — and the Songbird-to-Songbird proxy.
 
 Proxy edits are drafts: change them inline, then use the same Save bar as the Settings tab. Changes flagged "Restart required" (Telegram, Push, Storage, Database, and the global proxy) take effect after a server restart; the same restart prompt appears after saving. The Database proxy applies to remote PostgreSQL only (native `db:*` maintenance tooling bypasses it), and the TURN proxy covers only the Cloudflare credential API — relay media itself is unaffected.
 
@@ -186,7 +186,7 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 
 #### Proxies
 
-Proxy settings moved to the [Services tab](#proxies) — each service owns its proxy (inherit / direct / custom) there.
+Proxy settings moved to the [Services tab](#proxies) — each service owns its proxy there (own URL, else the global proxy, else direct).
 
 #### Calls
 
