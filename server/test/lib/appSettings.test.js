@@ -178,10 +178,8 @@ describe("validateSetting — proxy URLs and modes", () => {
     expect(validateSetting("DATABASE_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
   });
 
-  test("proxy mode accepts inherit/direct/custom and rejects others", () => {
-    for (const mode of ["inherit", "direct", "custom"]) {
-      expect(validateSetting("WORKER_PROXY_MODE", mode).valid).toBe(true);
-    }
-    expect(validateSetting("WORKER_PROXY_MODE", "bogus").valid).toBe(false);
+  test("per-service proxy modes no longer exist (implicit resolution)", () => {
+    expect(validateSetting("WORKER_PROXY_MODE", "custom").valid).toBe(false);
+    expect(validateSetting("PUSH_PROXY_MODE", "direct").valid).toBe(false);
   });
 });

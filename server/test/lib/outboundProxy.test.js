@@ -7,11 +7,11 @@ import {
 } from "../../lib/outboundProxy.js";
 
 function getter(map) {
-  return (key) => map[key] ?? (key.endsWith("_PROXY_MODE") ? "inherit" : "");
+  return (key) => map[key] ?? "";
 }
 
 describe("resolveProxyUrl", () => {
-  test("inherit returns the global proxy", () => {
+  test("no custom proxy falls back to the global proxy", () => {
     const get = getter({
       GLOBAL_PROXY_URL: "socks5://proxy.example.com:1080",
     });
@@ -20,10 +20,9 @@ describe("resolveProxyUrl", () => {
     ).toBe("socks5://proxy.example.com:1080");
   });
 
-  test("custom returns the service proxy over the global", () => {
+  test("custom proxy wins over the global", () => {
     const get = getter({
       GLOBAL_PROXY_URL: "http://global.example.com:8080",
-      WORKER_PROXY_MODE: "custom",
       WORKER_PROXY_URL: "https://worker-proxy.example.com:8443",
     });
     expect(
@@ -31,21 +30,19 @@ describe("resolveProxyUrl", () => {
     ).toBe("https://worker-proxy.example.com:8443");
   });
 
-  test("direct returns null even when a global is set", () => {
+  test("empty custom proxy inherits the global (no mode to force direct)", () => {
     const get = getter({
       GLOBAL_PROXY_URL: "http://global.example.com:8080",
-      PUSH_PROXY_MODE: "direct",
-      PUSH_PROXY_URL: "http://push.example.com:8080",
+      PUSH_PROXY_URL: "",
     });
     expect(
       resolveProxyUrl("push", "https://push.example.com/send", get),
-    ).toBeNull();
+    ).toBe("http://global.example.com:8080");
   });
 
   test("loopback target bypasses any proxy", () => {
     const get = getter({
       GLOBAL_PROXY_URL: "http://global.example.com:8080",
-      WORKER_PROXY_MODE: "custom",
       WORKER_PROXY_URL: "http://w.example.com:8080",
     });
     expect(
@@ -132,14 +129,12 @@ describe("maskedProxyLabel", () => {
 });
 
 describe("describeProxy", () => {
-  test("reports mode, effective source, masked label, restart flag", () => {
+  test("reports effective source, masked label, restart flag", () => {
     const get = getter({
       GLOBAL_PROXY_URL: "socks5://u:p@global.example.com:1080",
-      PUSH_PROXY_MODE: "custom",
       PUSH_PROXY_URL: "https://u:p@push.example.com:8443",
     });
     expect(describeProxy("push", get)).toEqual({
-      mode: "custom",
       effective: "custom",
       label: "https://push.example.com:8443",
       restartRequired: true,

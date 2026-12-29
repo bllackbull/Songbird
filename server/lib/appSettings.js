@@ -324,17 +324,6 @@ export const SETTING_DEFS = [
     nullable: true,
   },
   {
-    key: "REMOTE_CHANNEL_TELEGRAM_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Telegram proxy mode",
-    description: "Inherit the global proxy, go direct, or use the custom Telegram proxy above.",
-    group: "proxy",
-    envKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
-    restart: true,
-  },
-  {
     key: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL",
     type: TYPE_STRING,
     label: "Songbird proxy",
@@ -344,16 +333,6 @@ export const SETTING_DEFS = [
     envKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL",
     defaultVal: "",
     nullable: true, // applied per-request; no restart needed
-  },
-  {
-    key: "REMOTE_CHANNEL_SONGBIRD_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Songbird proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
   },
   {
     key: "GLOBAL_PROXY_URL",
@@ -415,17 +394,6 @@ export const SETTING_DEFS = [
     restart: true,
     nullable: true, // empty string means disabled
   },
-  {
-    key: "PUSH_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Push notification proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "PUSH_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
-    restart: true,
-  },
 
   // ── Object storage & media worker (new since 0.12.0) ───────────────────────
   {
@@ -452,17 +420,6 @@ export const SETTING_DEFS = [
     nullable: true,
   },
   {
-    key: "STORAGE_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Object storage proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "STORAGE_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
-    restart: true,
-  },
-  {
     key: "WORKER_PROXY_URL",
     type: TYPE_STRING,
     label: "Media worker proxy",
@@ -471,16 +428,6 @@ export const SETTING_DEFS = [
     envKey: "WORKER_PROXY_URL",
     defaultVal: "",
     nullable: true, // applied per-request; no restart needed
-  },
-  {
-    key: "WORKER_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Media worker proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "WORKER_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
   },
   {
     key: "TURN_PROXY_URL",
@@ -493,16 +440,6 @@ export const SETTING_DEFS = [
     nullable: true, // applied per-request; no restart needed
   },
   {
-    key: "TURN_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "TURN API proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "TURN_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
-  },
-  {
     key: "DATABASE_PROXY_URL",
     type: TYPE_STRING,
     label: "Database proxy",
@@ -512,17 +449,6 @@ export const SETTING_DEFS = [
     defaultVal: "",
     restart: true, // baked into the connection pool at startup
     nullable: true,
-  },
-  {
-    key: "DATABASE_PROXY_MODE",
-    type: TYPE_STRING,
-    label: "Database proxy mode",
-    description: "Use the global proxy, go direct, or use the custom proxy above.",
-    group: "proxy",
-    envKey: "DATABASE_PROXY_MODE",
-    defaultVal: "inherit",
-    options: ["inherit", "direct", "custom"],
-    restart: true,
   },
   {
     key: "STORAGE_AUTO_CORS",
@@ -862,8 +788,6 @@ export function validateSetting(key, raw) {
   if (def.nullable && s === "") return { valid: true, value: "" };
   if (s.length > 2000)
     return { valid: false, error: `Value is too long (max 2000 characters).` };
-  if (Array.isArray(def.options) && !def.options.includes(s))
-    return { valid: false, error: `Invalid value. Expected one of: ${def.options.join(", ")}.` };
   if (key.endsWith("_PROXY_URL") && s !== "") {
     // socks4 only where the client stack supports it (https-proxy-agent /
     // MTProto / pg relay); undici fetch dispatchers are socks5-only.

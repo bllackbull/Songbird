@@ -1,10 +1,9 @@
 /**
  * outboundProxy.js — per-service outbound proxy resolution.
  *
- * Mode per service (setting `<X>_PROXY_MODE`): inherit | direct | custom.
- * Resolution: custom → service URL, inherit → GLOBAL_PROXY_URL, direct →
- * none. Loopback/internal targets always bypass. mtproxy/webproxy are
- * Telegram-only formats and are treated as unresolvable for other services.
+ * Resolution is implicit: a service's custom proxy URL when set, else
+ * GLOBAL_PROXY_URL, else direct. Loopback/internal targets always bypass.
+ * mtproxy/webproxy are Telegram-only formats and unresolvable elsewhere.
  */
 import { ProxyAgent } from "undici";
 import { getSetting as defaultGetSetting, DEFS_BY_KEY } from "./appSettings.js";
@@ -12,17 +11,15 @@ import { getSetting as defaultGetSetting, DEFS_BY_KEY } from "./appSettings.js";
 export const PROXY_SERVICES = {
   telegram: {
     urlKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_URL",
-    modeKey: "REMOTE_CHANNEL_TELEGRAM_PROXY_MODE",
   },
   songbirdRemote: {
     urlKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_URL",
-    modeKey: "REMOTE_CHANNEL_SONGBIRD_PROXY_MODE",
   },
-  push: { urlKey: "PUSH_PROXY_URL", modeKey: "PUSH_PROXY_MODE" },
-  storage: { urlKey: "STORAGE_PROXY_URL", modeKey: "STORAGE_PROXY_MODE" },
-  worker: { urlKey: "WORKER_PROXY_URL", modeKey: "WORKER_PROXY_MODE" },
-  turnApi: { urlKey: "TURN_PROXY_URL", modeKey: "TURN_PROXY_MODE" },
-  database: { urlKey: "DATABASE_PROXY_URL", modeKey: "DATABASE_PROXY_MODE" },
+  push: { urlKey: "PUSH_PROXY_URL" },
+  storage: { urlKey: "STORAGE_PROXY_URL" },
+  worker: { urlKey: "WORKER_PROXY_URL" },
+  turnApi: { urlKey: "TURN_PROXY_URL" },
+  database: { urlKey: "DATABASE_PROXY_URL" },
 };
 
 export function isBypassHost(hostname) {
@@ -59,13 +56,9 @@ export function resolveProxyUrl(
   const def = PROXY_SERVICES[service];
   if (!def) return null;
   if (targetUrl && isBypassHost(targetHost(targetUrl))) return null;
-  const mode = String(getSetting(def.modeKey) || "inherit")
-    .trim()
-    .toLowerCase();
-  let url = "";
-  if (mode === "direct") return null;
-  if (mode === "custom") url = String(getSetting(def.urlKey) || "").trim();
-  else url = String(getSetting("GLOBAL_PROXY_URL") || "").trim();
+  const url =
+    String(getSetting(def.urlKey) || "").trim() ||
+    String(getSetting("GLOBAL_PROXY_URL") || "").trim();
   if (!url) return null;
   let protocol = "";
   try {
@@ -123,23 +116,11 @@ export async function fetchViaProxy(service, url, options = {}) {
 export function describeProxy(service, getSetting = defaultGetSetting) {
   const def = PROXY_SERVICES[service];
   if (!def)
-    return {
-      mode: "direct",
-      effective: "direct",
-      label: null,
-      restartRequired: false,
-    };
-  const mode = String(getSetting(def.modeKey) || "inherit")
-    .trim()
-    .toLowerCase();
+    return { effective: "direct", label: null, restartRequired: false };
   const resolved = resolveProxyUrl(service, undefined, getSetting);
-  const effective = !resolved
-    ? "direct"
-    : mode === "custom"
-      ? "custom"
-      : "global";
+  const hasCustom = Boolean(String(getSetting(def.urlKey) || "").trim());
+  const effective = !resolved ? "direct" : hasCustom ? "custom" : "global";
   return {
-    mode,
     effective,
     label: maskedProxyLabel(resolved),
     restartRequired: Boolean(DEFS_BY_KEY[def.urlKey]?.restart),
