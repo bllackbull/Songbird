@@ -518,9 +518,11 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
 
   const globalDef = flow.defsByKey.GLOBAL_PROXY_URL;
   const globalEnabledDef = flow.defsByKey.GLOBAL_PROXY_ENABLED;
-  const globalEnabled = globalEnabledDef
-    ? flow.effectiveValue(globalEnabledDef) === "true"
-    : true;
+  const globalEnabled = globalDef?.envLocked
+    ? true
+    : globalEnabledDef
+      ? flow.effectiveValue(globalEnabledDef) === "true"
+      : false;
   const globalLocked = Boolean(globalDef?.envLocked || globalEnabledDef?.envLocked);
   const thCls = "px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400";
   const tdCls = "px-4 py-2.5";
@@ -550,7 +552,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 <Toggle
                   ariaLabel="Global proxy"
                   checked={globalEnabled}
-                  disabled={globalEnabledDef?.envLocked}
+                  disabled={globalLocked}
                   onChange={(on) => flow.setValue("GLOBAL_PROXY_ENABLED", on ? "true" : "false")}
                 />
               </div>

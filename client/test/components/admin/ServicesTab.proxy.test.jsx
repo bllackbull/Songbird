@@ -211,9 +211,9 @@ describe("ServicesTab proxy editing", () => {
     mockFetch(defs);
     render(<ServicesTab data={makeData()} />);
 
-    await expect
-      .element(page.getByRole("switch", { name: /global proxy/i }))
-      .toBeEnabled();
+    const toggle = page.getByRole("switch", { name: /global proxy/i });
+    await expect.element(toggle).toBeDisabled();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "true");
     await expect.element(page.getByLabelText("Global proxy URL")).toBeDisabled();
     await expect.element(page.getByText("environment")).toBeInTheDocument();
   });

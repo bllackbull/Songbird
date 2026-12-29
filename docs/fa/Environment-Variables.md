@@ -74,7 +74,6 @@ nano .env
 | `REMOTE_CHANNEL_TELEGRAM_PROXY_URL` | `string` | `""` | نشانی پراکسی MTProto مربوط به Telegram. (`REMOTE_CHANNEL_PROXY_URL` به‌عنوان جایگزین قدیمی پشتیبانی می‌شود.) |
 | `REMOTE_CHANNEL_SONGBIRD_PROXY_URL` | `string` | `""` | پراکسی HTTP/HTTPS برای درخواست‌های خروجی از این سرور به سرورهای ریموت Songbird. |
 | `GLOBAL_PROXY_URL` | `string` | `""` | پراکسی سراسری (http/https/socks4/socks5) که هر سرویسی بدون نشانی پراکسی خودش از آن استفاده می‌کند. ‎`PROXY_URL`‎ نیز به‌عنوان نام مستعار پذیرفته می‌شود. برای کلاینت‌های bake‌شده نیازمند restart است. |
-| `GLOBAL_PROXY_ENABLED` | `boolean` | `false` | کلید اصلی پراکسی سراسری (به‌طور پیش‌فرض خاموش). برای استفاده، با یک ‎`GLOBAL_PROXY_URL`‎ تنظیم‌شده آن را روشن کنید؛ خاموش‌کردنش نشانی را نگه می‌دارد. برای کلاینت‌های bake‌شده نیازمند restart است. |
 | `WORKER_PROXY_URL` | `string` | `""` | پراکسی برای درخواست‌ها به ورکر مدیای ریموت. ورکرهای محلی از آن عبور می‌کنند. |
 | `TURN_PROXY_URL` | `string` | `""` | پراکسی فقط برای API ساخت کلید TURN کلودفلر؛ ترافیک رله تحت تأثیر قرار نمی‌گیرد. |
 | `DATABASE_PROXY_URL` | `string` | `""` | پراکسی فقط برای اتصال PostgreSQL ریموت. برای SQLite و PostgreSQL محلی نادیده گرفته می‌شود؛ ابزارهای بومی ‎`db:*`‎ از آن عبور می‌کنند. نیازمند restart است. |
