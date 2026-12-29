@@ -12,13 +12,13 @@ import { page, userEvent } from "vitest/browser";
 import { useState } from "react";
 import ServicesTab from "../../../src/components/admin/ServicesTab.jsx";
 
-function makeDefs({ pushEnvLocked = false, workerEnvLocked = false } = {}) {
+function makeDefs({ pushEnvLocked = false, workerEnvLocked = false, workerProxyEnvLocked = false } = {}) {
   const base = { type: "string", group: "proxy", nullable: true, envLocked: false };
   return [
     { ...base, key: "GLOBAL_PROXY_URL", label: "Global proxy", value: "", defaultVal: "", restart: true },
     { ...base, key: "GLOBAL_PROXY_ENABLED", label: "Global proxy enabled", value: false, defaultVal: false, type: "bool", restart: true },
     { ...base, key: "PUSH_PROXY_URL", label: "Push notification proxy", value: "", defaultVal: "", restart: true, envLocked: pushEnvLocked },
-    { ...base, key: "WORKER_PROXY_URL", label: "Media worker proxy", value: "", defaultVal: "" },
+    { ...base, key: "WORKER_PROXY_URL", label: "Media worker proxy", value: "", defaultVal: "", envLocked: workerProxyEnvLocked },
     { ...base, key: "WORKER_URL", label: "External media worker URL", value: "", defaultVal: "", envLocked: workerEnvLocked },
     { ...base, key: "STORAGE_PROCESSING_TIMEOUT_MS", label: "Worker fallback timeout", value: "120000", defaultVal: "120000", type: "int", min: 1000, max: 600000 },
   ];
@@ -130,9 +130,9 @@ describe("ServicesTab proxy editing", () => {
       .toBeDisabled();
   });
 
-  test("proxy modal: Save PUTs the URL and offers restart", async () => {
+  test("proxy modal Okay keeps the draft; top Save PUTs and offers restart", async () => {
     const calls = mockFetch(makeDefs());
-    render(<ServicesTab data={makeData()} />);
+    render(<Harness initialData={makeData()} />);
     const row = page.getByRole("row", { name: /push notifications/i });
 
     await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
@@ -140,8 +140,21 @@ describe("ServicesTab proxy editing", () => {
     const input = dialog.getByLabelText("Push notifications proxy URL");
     await expect.element(dialog.getByText(/Mode:/)).not.toBeInTheDocument();
     await userEvent.type(input, "https://new-proxy.example.com:9000");
+    await userEvent.click(dialog.getByRole("button", { name: "Okay" }));
 
-    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    // Okay only closes the modal: nothing saved yet, draft kept for the top Save.
+    await expect.element(page.getByRole("dialog", { name: /push notifications/i })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    await expect.element(page.getByText(/1 unsaved change/)).toBeInTheDocument();
+    await userEvent.click(page.getByTestId("simulate-refresh"));
+
+    await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
+    await expect
+      .element(page.getByRole("dialog", { name: /push notifications/i }).getByLabelText("Push notifications proxy URL"))
+      .toHaveValue("https://new-proxy.example.com:9000");
+    await userEvent.click(page.getByRole("button", { name: "Okay" }));
+
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
     await expect.element(page.getByRole("dialog").getByText("Restart required")).toBeInTheDocument();
     const put = calls.find((c) => c.method === "PUT");
     expect(put.body.settings.PUSH_PROXY_URL).toBe("https://new-proxy.example.com:9000");
@@ -240,13 +253,13 @@ describe("ServicesTab proxy editing", () => {
       .toBeDisabled();
   });
 
-  test("draft proxy edits survive a background data refresh", async () => {
+  test("cancelled proxy draft is discarded and survives a background data refresh", async () => {
     mockFetch(makeDefs());
     render(<Harness initialData={makeData()} />);
     const row = page.getByRole("row", { name: /push notifications/i });
 
     await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
-    let dialog = page.getByRole("dialog", { name: /push notifications/i });
+    const dialog = page.getByRole("dialog", { name: /push notifications/i });
     await userEvent.type(
       dialog.getByLabelText("Push notifications proxy URL"),
       "https://draft.example.com:8080",
@@ -256,10 +269,32 @@ describe("ServicesTab proxy editing", () => {
     await userEvent.click(page.getByTestId("simulate-refresh"));
 
     await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
-    dialog = page.getByRole("dialog", { name: /push notifications/i });
+    const reopened = page.getByRole("dialog", { name: /push notifications/i });
     await expect
-      .element(dialog.getByLabelText("Push notifications proxy URL"))
-      .toHaveValue("https://draft.example.com:8080");
-    await expect.element(page.getByText(/1 unsaved change/)).toBeInTheDocument();
+      .element(reopened.getByLabelText("Push notifications proxy URL"))
+      .toHaveValue("");
+    await expect.element(page.getByText(/unsaved change/)).not.toBeInTheDocument();
+  });
+
+  test("state column shows the environment badge for env-configured services", async () => {
+    mockFetch(makeDefs({ workerProxyEnvLocked: true }));
+    const data = makeData();
+    data.mediaWorker = { configured: true, reachable: true, latencyMs: 5, managedByEnv: true };
+    render(<ServicesTab data={data} />);
+    const row = page.getByRole("row", { name: /media worker/i });
+    await expect.element(row.getByText("environment")).toBeInTheDocument();
+    await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
+  });
+
+  test("env-locked worker proxy input is disabled in the proxy modal", async () => {
+    mockFetch(makeDefs({ workerProxyEnvLocked: true }));
+    render(<ServicesTab data={makeData()} />);
+    const row = page.getByRole("row", { name: /media worker/i });
+    await userEvent.click(row.getByRole("button", { name: /proxy media worker/i }));
+    const dialog = page.getByRole("dialog", { name: /media worker/i });
+    await expect
+      .element(dialog.getByLabelText("Media worker proxy URL"))
+      .toBeDisabled();
+    await expect.element(dialog.getByText("environment")).toBeInTheDocument();
   });
 });

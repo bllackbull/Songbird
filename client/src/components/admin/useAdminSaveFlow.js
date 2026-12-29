@@ -56,6 +56,17 @@ export function useAdminSaveFlow({ defs = [], onSaved, onSaveExtra } = {}) {
 
   const clearDraft = () => setLocalVals({});
 
+  // Drop draft edits for specific keys only (e.g. a modal's Cancel button),
+  // leaving other pending changes untouched.
+  const discardKeys = (keys) => {
+    if (!keys?.length) return;
+    setLocalVals((prev) => {
+      const next = { ...prev };
+      for (const key of keys) delete next[key];
+      return next;
+    });
+  };
+
   const effectiveValue = (def) =>
     localVals[def.key] !== undefined
       ? localVals[def.key]
@@ -137,6 +148,7 @@ export function useAdminSaveFlow({ defs = [], onSaved, onSaveExtra } = {}) {
     defsByKey,
     setValue,
     clearDraft,
+    discardKeys,
     effectiveValue,
     save,
     restartOpen,

@@ -75,6 +75,28 @@ function StatusBadge({ status }) {
   return null;
 }
 
+function EnvBadge() {
+  return (
+    <Tooltip label="Managed via environment variables">
+      <span
+        tabIndex={0}
+        className="inline-flex cursor-help items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400"
+      >
+        <KeyRound size={9} /> environment
+      </span>
+    </Tooltip>
+  );
+}
+
+function StateCell({ row }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {row.status && <StatusBadge status={row.status} />}
+      {row.managedByEnv && row.status?.type !== "env" && <EnvBadge />}
+    </div>
+  );
+}
+
 function proxyStateText(proxy) {
   if (!proxy) return "—";
   if (proxy.effective === "direct") return "Direct";
@@ -338,8 +360,20 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   };
 
   const openSettings = (rowId, kind = "proxy") => setSettingsModal({ id: rowId, kind });
-  const handleModalSave = async () => {
-    await flow.save();
+  // Cancel (or X/backdrop) discards this modal's drafts; Okay keeps them
+  // for the page-level Save bar.
+  const MODAL_DRAFT_KEYS = {
+    remoteChannel: { proxy: ["REMOTE_CHANNEL_TELEGRAM_PROXY_URL", "REMOTE_CHANNEL_SONGBIRD_PROXY_URL"] },
+    push: { proxy: ["PUSH_PROXY_URL"] },
+    mediaWorker: { edit: ["WORKER_URL"], proxy: ["WORKER_PROXY_URL"] },
+    storage: { proxy: ["STORAGE_PROXY_URL"] },
+    turn: { proxy: ["TURN_PROXY_URL"] },
+    database: { proxy: ["DATABASE_PROXY_URL"] },
+  };
+  const closeSettings = (discard) => {
+    if (discard && settingsModal) {
+      flow.discardKeys(MODAL_DRAFT_KEYS[settingsModal.id]?.[settingsModal.kind] ?? []);
+    }
     setSettingsModal(null);
   };
 
@@ -351,6 +385,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       icon: TelegramIcon,
       label: "Remote channel",
       description: remoteDescription,
+      managedByEnv: remoteEnvManaged,
       proxy: proxies.telegram,
       status: !remoteFeatureOn
         ? { type: "error", label: "Disabled" }
@@ -385,6 +420,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           ? `${push.subscriptionCount} subscribed device${push.subscriptionCount === 1 ? "" : "s"}`
           : "VAPID configured."
         : "Not configured — set VAPID keys in .env.",
+      managedByEnv: Boolean(push?.managedByEnv),
       proxy: proxies.push,
       status: rowStatus.push ||
         (push
@@ -406,6 +442,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       iconAnim: "icon-anim-beat",
       label: "Media worker",
       description: workerDescription,
+      managedByEnv: Boolean(mediaWorker?.managedByEnv),
       proxy: proxies.worker,
       status: rowStatus.worker ||
         (mediaWorker
@@ -450,6 +487,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       iconAnim: "icon-anim-drop",
       label: "Storage",
       description: storageDescription,
+      managedByEnv: Boolean(storage?.managedByEnv),
       proxy: proxies.storage,
       status: rowStatus.storage ||
         (storage
@@ -470,6 +508,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       icon: PhoneCall,
       label: "TURN server",
       description: turnDescription,
+      managedByEnv: turnEnvManaged,
       proxy: proxies.turnApi,
       status: turnDisabled
         ? { type: "error", label: "Disabled" }
@@ -497,6 +536,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       iconAnim: "icon-anim-drop",
       label: "Database",
       description: databaseDescription,
+      managedByEnv: Boolean(database?.managedByEnv),
       proxy: proxies.database,
       status: !isDatabaseConfigured
         ? { type: "error", label: "Disabled" }
@@ -603,7 +643,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                       </div>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                      {row.status && <StatusBadge status={row.status} />}
+                      <StateCell row={row} />
                       <span className="text-slate-500 dark:text-slate-400">{proxyStateText(row.proxy)}</span>
                     </div>
                   </div>
@@ -646,7 +686,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                         </div>
                       </td>
                       <td className={tdCls}>
-                        {row.status && <StatusBadge status={row.status} />}
+                        <StateCell row={row} />
                       </td>
                       <td className={tdCls + " text-[11px] text-slate-500 dark:text-slate-400"}>
                         {proxyStateText(row.proxy)}
@@ -668,24 +708,23 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         if (!row) return null;
         const content = settingsModal.kind === "edit" ? row.editContent : row.proxyContent;
         return (
-          <Modal title={`${row.label} settings`} onClose={() => setSettingsModal(null)}>
+          <Modal title={`${row.label} settings`} onClose={() => closeSettings(true)}>
             <div className="space-y-4">
               {content}
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setSettingsModal(null)}
-                  className={btnSecondary + " disabled:cursor-not-allowed disabled:opacity-50"}
+                  onClick={() => closeSettings(true)}
+                  className={btnSecondary}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleModalSave}
-                  disabled={flow.saving || !flow.hasDirty}
-                  className={btnPrimary + " disabled:cursor-not-allowed disabled:opacity-50"}
+                  onClick={() => closeSettings(false)}
+                  className={btnPrimary}
                 >
-                  {flow.saving ? "Saving…" : "Save"}
+                  Okay
                 </button>
               </div>
             </div>
