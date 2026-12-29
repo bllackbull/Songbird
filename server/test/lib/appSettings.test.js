@@ -178,6 +178,23 @@ describe("validateSetting — proxy URLs and modes", () => {
     expect(validateSetting("DATABASE_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(true);
   });
 
+  test("every proxy URL setting has an environment variable", () => {
+    for (const key of [
+      "GLOBAL_PROXY_URL",
+      "REMOTE_CHANNEL_TELEGRAM_PROXY_URL",
+      "REMOTE_CHANNEL_SONGBIRD_PROXY_URL",
+      "PUSH_PROXY_URL",
+      "STORAGE_PROXY_URL",
+      "WORKER_PROXY_URL",
+      "TURN_PROXY_URL",
+      "DATABASE_PROXY_URL",
+    ]) {
+      const def = SETTING_DEFS.find((d) => d.key === key);
+      expect(def, key).toBeDefined();
+      expect(def.envKey, key).toBeTruthy();
+    }
+  });
+
   test("GLOBAL_PROXY_ENABLED defaults to off", () => {
     const def = SETTING_DEFS.find((d) => d.key === "GLOBAL_PROXY_ENABLED");
     expect(def).toBeDefined();

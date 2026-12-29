@@ -13,6 +13,7 @@ import multer from "multer";
 import { execFile } from "node:child_process";
 import { checkTurnHealth } from "../lib/turnHealth.js";
 import { fetchViaProxy, describeProxy, PROXY_SERVICES, isBypassHost, maskedProxyLabel } from "../lib/outboundProxy.js";
+import { isSettingEnvLocked } from "../lib/appSettings.js";
 
 // Audit details for a settings write: proxy URLs are masked (host only).
 function auditDetailsFor(key, value) {
@@ -519,7 +520,7 @@ function registerAdminPanelRoutes(app, deps) {
     const workerBaseUrl = String(
       (typeof getSetting === "function" && getSetting("WORKER_URL")) || deps.workerUrl || deps.mediaWorkerUrl || process.env.WORKER_URL || process.env.MEDIA_WORKER_URL || "",
     ).trim().replace(/\/+$/, "");
-    let mediaWorker = { configured: Boolean(workerBaseUrl), reachable: false, latencyMs: null };
+    let mediaWorker = { configured: Boolean(workerBaseUrl), reachable: false, latencyMs: null, managedByEnv: isSettingEnvLocked("WORKER_URL") };
     if (workerBaseUrl) {
       const started = Date.now();
       try {
@@ -530,12 +531,13 @@ function registerAdminPanelRoutes(app, deps) {
         const body = await response.json().catch(() => ({}));
         mediaWorker = {
           configured: true,
+          managedByEnv: mediaWorker.managedByEnv,
           reachable: Boolean(response.ok),
           latencyMs: Date.now() - started,
           queue: body?.queue || null,
         };
       } catch {
-        mediaWorker = { configured: true, reachable: false, latencyMs: Date.now() - started };
+        mediaWorker = { configured: true, managedByEnv: mediaWorker.managedByEnv, reachable: false, latencyMs: Date.now() - started };
       }
     }
     let remoteChannel = { enabled: false };
@@ -562,7 +564,15 @@ function registerAdminPanelRoutes(app, deps) {
     const storageDriver =
       storageProvider?.type || process.env.STORAGE_DRIVER || "local";
 
-    let storage = { driver: storageDriver, reachable: null, latencyMs: null };
+    let storage = {
+      driver: storageDriver,
+      reachable: null,
+      latencyMs: null,
+      managedByEnv: Boolean(
+        process.env.STORAGE_ENDPOINT || process.env.STORAGE_BUCKET ||
+        process.env.STORAGE_ACCESS_KEY_ID || process.env.STORAGE_SECRET_ACCESS_KEY,
+      ),
+    };
     if (typeof storageProvider?.checkHealth === "function") {
       const started = Date.now();
       const timeout = new Promise((_, reject) => {
@@ -578,13 +588,13 @@ function registerAdminPanelRoutes(app, deps) {
           timeout,
         ]);
         storage = {
-          driver: storageDriver,
+          ...storage,
           reachable: true,
           latencyMs: Date.now() - started,
         };
       } catch {
         storage = {
-          driver: storageDriver,
+          ...storage,
           reachable: false,
           latencyMs: Date.now() - started,
         };
@@ -612,7 +622,10 @@ function registerAdminPanelRoutes(app, deps) {
       if (urlStr) { try { dbHost = new URL(urlStr).hostname; } catch { /* ignore */ } }
     }
     const databaseRemote = dbClient === "postgres" && Boolean(dbHost) && !isBypassHost(dbHost);
-    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null, remote: databaseRemote };
+    const databaseManagedByEnv = Boolean(
+      process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.DB_CLIENT,
+    );
+    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null, remote: databaseRemote, managedByEnv: databaseManagedByEnv };
     if (typeof adminGetRow === "function") {
       const started = Date.now();
       const timeout = new Promise((_, reject) => {
@@ -633,6 +646,7 @@ function registerAdminPanelRoutes(app, deps) {
           reachable: true,
           latencyMs: Date.now() - started,
           remote: databaseRemote,
+          managedByEnv: databaseManagedByEnv,
         };
       } catch {
         database = {
@@ -641,6 +655,7 @@ function registerAdminPanelRoutes(app, deps) {
           reachable: false,
           latencyMs: Date.now() - started,
           remote: databaseRemote,
+          managedByEnv: databaseManagedByEnv,
         };
       }
     }
@@ -677,7 +692,11 @@ function registerAdminPanelRoutes(app, deps) {
       storage,
       database,
       turn,
-      push: { configured: Boolean(deps.PUSH_ENABLED), subscriptionCount: pushSubscriptionCount },
+      push: {
+        configured: Boolean(deps.PUSH_ENABLED),
+        subscriptionCount: pushSubscriptionCount,
+        managedByEnv: Boolean(process.env.VAPID_PUBLIC_KEY || process.env.VAPID_PRIVATE_KEY),
+      },
       proxies: Object.fromEntries(
         Object.keys(PROXY_SERVICES).map((name) => [name, describeProxy(name, getSetting)]),
       ),

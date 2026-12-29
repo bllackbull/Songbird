@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi, afterEach } from "vitest";
 import request from "supertest";
 import {
   makeApp,
@@ -107,6 +107,31 @@ describe("settings audit log masking", () => {
     expect(entries.length).toBe(1);
     expect(JSON.stringify(entries)).not.toContain("secretpw");
     expect(entries[0].details).toBe("https://push.example.com:8443");
+  });
+});
+
+describe("GET /api/admin/services — environment-managed flags", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("flags services configured via environment variables", async () => {
+    vi.stubEnv("WORKER_URL", "https://env-worker.example.com");
+    vi.stubEnv("VAPID_PUBLIC_KEY", "test-vapid-public");
+    vi.stubEnv("VAPID_PRIVATE_KEY", "test-vapid-private");
+    // Dev .env may set STORAGE_* — clear them so the negative case is deterministic.
+    vi.stubEnv("STORAGE_ENDPOINT", "");
+    vi.stubEnv("STORAGE_BUCKET", "");
+    vi.stubEnv("STORAGE_ACCESS_KEY_ID", "");
+    vi.stubEnv("STORAGE_SECRET_ACCESS_KEY", "");
+    vi.stubEnv("POSTGRES_URL", "");
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("DB_CLIENT", "");
+    const app = setup({});
+    const res = await request(app).get("/api/admin/services").set("Cookie", "sid=sid-admin");
+    expect(res.status).toBe(200);
+    expect(res.body.mediaWorker.managedByEnv).toBe(true);
+    expect(res.body.push.managedByEnv).toBe(true);
+    expect(res.body.storage.managedByEnv).toBe(false);
+    expect(res.body.database.managedByEnv).toBe(false);
   });
 });
 
