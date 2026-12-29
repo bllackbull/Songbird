@@ -36,7 +36,7 @@ describe("GET /api/admin/services — proxy state", () => {
   test("reports masked per-service proxy labels, never credentials", async () => {
     const app = setup({
       settings: {
-        OUTBOUND_PROXY_URL: "socks5://u:secretpw@global.example.com:1080",
+        GLOBAL_PROXY_URL: "socks5://u:secretpw@global.example.com:1080",
         PUSH_PROXY_MODE: "custom",
         PUSH_PROXY_URL: "https://u:secretpw@push.example.com:8443",
       },

@@ -13,7 +13,7 @@ function getter(map) {
 describe("resolveProxyUrl", () => {
   test("inherit returns the global proxy", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "socks5://proxy.example.com:1080",
+      GLOBAL_PROXY_URL: "socks5://proxy.example.com:1080",
     });
     expect(
       resolveProxyUrl("worker", "https://worker.example.com/health", get),
@@ -22,7 +22,7 @@ describe("resolveProxyUrl", () => {
 
   test("custom returns the service proxy over the global", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "http://global.example.com:8080",
+      GLOBAL_PROXY_URL: "http://global.example.com:8080",
       WORKER_PROXY_MODE: "custom",
       WORKER_PROXY_URL: "https://worker-proxy.example.com:8443",
     });
@@ -33,7 +33,7 @@ describe("resolveProxyUrl", () => {
 
   test("direct returns null even when a global is set", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "http://global.example.com:8080",
+      GLOBAL_PROXY_URL: "http://global.example.com:8080",
       PUSH_PROXY_MODE: "direct",
       PUSH_PROXY_URL: "http://push.example.com:8080",
     });
@@ -44,7 +44,7 @@ describe("resolveProxyUrl", () => {
 
   test("loopback target bypasses any proxy", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "http://global.example.com:8080",
+      GLOBAL_PROXY_URL: "http://global.example.com:8080",
       WORKER_PROXY_MODE: "custom",
       WORKER_PROXY_URL: "http://w.example.com:8080",
     });
@@ -58,7 +58,7 @@ describe("resolveProxyUrl", () => {
 
   test("mtproxy global is unusable for worker but passes for telegram", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "mtproxy://global.example.com:443",
+      GLOBAL_PROXY_URL: "mtproxy://global.example.com:443",
     });
     expect(
       resolveProxyUrl("worker", "https://worker.example.com/health", get),
@@ -100,7 +100,7 @@ describe("isBypassHost", () => {
 
   test("socks4 global resolves null for fetch clients but passes for push", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "socks4://proxy.example.com:1080",
+      GLOBAL_PROXY_URL: "socks4://proxy.example.com:1080",
     });
     expect(
       resolveProxyUrl("worker", "https://worker.example.com/health", get),
@@ -134,7 +134,7 @@ describe("maskedProxyLabel", () => {
 describe("describeProxy", () => {
   test("reports mode, effective source, masked label, restart flag", () => {
     const get = getter({
-      OUTBOUND_PROXY_URL: "socks5://u:p@global.example.com:1080",
+      GLOBAL_PROXY_URL: "socks5://u:p@global.example.com:1080",
       PUSH_PROXY_MODE: "custom",
       PUSH_PROXY_URL: "https://u:p@push.example.com:8443",
     });

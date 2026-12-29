@@ -2,7 +2,7 @@
  * outboundProxy.js — per-service outbound proxy resolution.
  *
  * Mode per service (setting `<X>_PROXY_MODE`): inherit | direct | custom.
- * Resolution: custom → service URL, inherit → OUTBOUND_PROXY_URL, direct →
+ * Resolution: custom → service URL, inherit → GLOBAL_PROXY_URL, direct →
  * none. Loopback/internal targets always bypass. mtproxy/webproxy are
  * Telegram-only formats and are treated as unresolvable for other services.
  */
@@ -65,7 +65,7 @@ export function resolveProxyUrl(
   let url = "";
   if (mode === "direct") return null;
   if (mode === "custom") url = String(getSetting(def.urlKey) || "").trim();
-  else url = String(getSetting("OUTBOUND_PROXY_URL") || "").trim();
+  else url = String(getSetting("GLOBAL_PROXY_URL") || "").trim();
   if (!url) return null;
   let protocol = "";
   try {

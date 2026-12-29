@@ -146,18 +146,18 @@ describe("validateSetting — string settings", () => {
 
 describe("validateSetting — proxy URLs and modes", () => {
   test("global proxy accepts socks5", () => {
-    const result = validateSetting("OUTBOUND_PROXY_URL", "socks5://proxy.example.com:1080");
+    const result = validateSetting("GLOBAL_PROXY_URL", "socks5://proxy.example.com:1080");
     expect(result.valid).toBe(true);
   });
 
   test("global proxy rejects mtproxy (Telegram-only format)", () => {
-    const result = validateSetting("OUTBOUND_PROXY_URL", "mtproxy://proxy.example.com:443");
+    const result = validateSetting("GLOBAL_PROXY_URL", "mtproxy://proxy.example.com:443");
     expect(result.valid).toBe(false);
     expect(result.error).toMatch(/invalid proxy url/i);
   });
 
   test("global proxy rejects a non-URL value", () => {
-    const result = validateSetting("OUTBOUND_PROXY_URL", "not a url");
+    const result = validateSetting("GLOBAL_PROXY_URL", "not a url");
     expect(result.valid).toBe(false);
   });
 
@@ -169,7 +169,7 @@ describe("validateSetting — proxy URLs and modes", () => {
   test("socks4 is rejected for global and fetch-client proxies, allowed for push", () => {
     // undici ProxyAgent (fetch dispatcher) supports socks5 only; socks4 would
     // silently fall back to direct egress.
-    expect(validateSetting("OUTBOUND_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
+    expect(validateSetting("GLOBAL_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
     expect(validateSetting("WORKER_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
     expect(validateSetting("TURN_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
     expect(validateSetting("REMOTE_CHANNEL_SONGBIRD_PROXY_URL", "socks4://proxy.example.com:1080").valid).toBe(false);
