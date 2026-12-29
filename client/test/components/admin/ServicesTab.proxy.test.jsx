@@ -12,7 +12,7 @@ import { page, userEvent } from "vitest/browser";
 import { useState } from "react";
 import ServicesTab from "../../../src/components/admin/ServicesTab.jsx";
 
-function makeDefs({ pushEnvLocked = false } = {}) {
+function makeDefs({ pushEnvLocked = false, workerEnvLocked = false } = {}) {
   const base = {
     type: "string",
     group: "proxy",
@@ -66,6 +66,7 @@ function makeDefs({ pushEnvLocked = false } = {}) {
       label: "External media worker URL",
       value: "",
       defaultVal: "",
+      envLocked: workerEnvLocked,
     },
   ];
 }
@@ -215,6 +216,17 @@ describe("ServicesTab proxy editing", () => {
     );
     await expect
       .element(row.getByLabelText("Push notifications proxy URL"))
+      .toBeDisabled();
+  });
+
+  test("env-locked WORKER_URL disables worker Disconnect with reason", async () => {
+    mockFetch(makeDefs({ workerEnvLocked: true }));
+    const data = makeData();
+    data.mediaWorker = { configured: true, reachable: true, latencyMs: 5 };
+    render(<ServicesTab data={data} />);
+    const row = page.getByRole("group", { name: "Media worker" });
+    await expect
+      .element(row.getByRole("button", { name: /disconnect media worker/i }))
       .toBeDisabled();
   });
 

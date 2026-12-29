@@ -531,7 +531,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           actions={[
             { id: "test", label: "Test Media worker", icon: HeartPulse, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
             { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => toggleProxy("mediaWorker") },
-            { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || busyAction === "worker", reason: !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
+            { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
           ]}
         >
           <div className="space-y-3">
