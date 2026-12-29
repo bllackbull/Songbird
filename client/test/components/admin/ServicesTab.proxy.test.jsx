@@ -128,18 +128,16 @@ describe("ServicesTab proxy editing", () => {
       .toBeDisabled();
   });
 
-  test("proxy modal: implicit Direct text, typing switches to Custom, Save PUTs and offers restart", async () => {
+  test("proxy modal: Save PUTs the URL and offers restart", async () => {
     const calls = mockFetch(makeDefs());
     render(<ServicesTab data={makeData()} />);
     const row = page.getByRole("row", { name: /push notifications/i });
 
     await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
     const dialog = page.getByRole("dialog", { name: /push notifications/i });
-    await expect.element(dialog.getByText("Mode: Direct")).toBeInTheDocument();
-
     const input = dialog.getByLabelText("Push notifications proxy URL");
+    await expect.element(dialog.getByText(/Mode:/)).not.toBeInTheDocument();
     await userEvent.type(input, "https://new-proxy.example.com:9000");
-    await expect.element(dialog.getByText("Mode: Custom")).toBeInTheDocument();
 
     await userEvent.click(dialog.getByRole("button", { name: "Save" }));
     await expect.element(page.getByRole("dialog").getByText("Restart required")).toBeInTheDocument();
@@ -148,17 +146,21 @@ describe("ServicesTab proxy editing", () => {
     expect(put.body.settings.PUSH_PROXY_MODE).toBeUndefined();
   });
 
-  test("proxy modal shows Global mode when only the global proxy is set", async () => {
-    const defs = makeDefs();
-    defs.find((d) => d.key === "GLOBAL_PROXY_URL").value = "socks5://u:p@global.example.com:1080";
-    mockFetch(defs);
+  test("media worker Edit shows only the worker URL; Proxy shows only the proxy URL", async () => {
+    mockFetch(makeDefs());
     render(<ServicesTab data={makeData()} />);
-    const row = page.getByRole("row", { name: /push notifications/i });
-    await userEvent.click(row.getByRole("button", { name: /proxy push notifications/i }));
-    const dialog = page.getByRole("dialog", { name: /push notifications/i });
-    await expect
-      .element(dialog.getByText("Mode: Global · socks5://global.example.com:1080"))
-      .toBeInTheDocument();
+    const row = page.getByRole("row", { name: /media worker/i });
+
+    await userEvent.click(row.getByRole("button", { name: /edit media worker/i }));
+    let dialog = page.getByRole("dialog", { name: /media worker/i });
+    await expect.element(dialog.getByLabelText("Media worker URL")).toBeInTheDocument();
+    await expect.element(dialog.getByLabelText("Media worker proxy URL")).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(row.getByRole("button", { name: /proxy media worker/i }));
+    dialog = page.getByRole("dialog", { name: /media worker/i });
+    await expect.element(dialog.getByLabelText("Media worker proxy URL")).toBeInTheDocument();
+    await expect.element(dialog.getByLabelText("Media worker URL")).not.toBeInTheDocument();
   });
 
   test("env-locked push proxy disables the modal input", async () => {

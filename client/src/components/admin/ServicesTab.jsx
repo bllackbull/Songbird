@@ -84,35 +84,17 @@ function proxyStateText(proxy) {
 
 // ─── Inline proxy editor (draft-backed by useAdminSaveFlow) ──────────────────
 
-function maskProxyUrl(url) {
-  try {
-    const parsed = new URL(String(url || ""));
-    return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`;
-  } catch {
-    return String(url || "");
-  }
-}
-
-function ProxyUrlField({ service, flow, note }) {
+function ProxyUrlField({ service, flow }) {
   const meta = PROXY_META[service];
   const urlDef = flow.defsByKey[meta.urlKey];
   if (!urlDef) {
     return <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>;
   }
   const envLocked = Boolean(urlDef.envLocked);
-  const custom = flow.effectiveValue(urlDef);
-  const globalDef = flow.defsByKey.GLOBAL_PROXY_URL;
-  const globalVal = globalDef ? flow.effectiveValue(globalDef) : "";
-  const modeText = custom.trim()
-    ? "Mode: Custom"
-    : globalVal.trim()
-      ? `Mode: Global · ${maskProxyUrl(globalVal)}`
-      : "Mode: Direct";
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{meta.label}</span>
-        <span className="text-[11px] text-slate-400 dark:text-slate-500">{modeText}</span>
         {envLocked && (
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
             <KeyRound size={9} /> environment
@@ -121,16 +103,13 @@ function ProxyUrlField({ service, flow, note }) {
       </div>
       <input
         type="text"
-        value={custom}
+        value={flow.effectiveValue(urlDef)}
         disabled={envLocked}
         onChange={(e) => flow.setValue(meta.urlKey, e.target.value)}
         placeholder="http://proxy.example.com:8080"
         aria-label={`${meta.label} proxy URL`}
         className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
       />
-      <p className="text-[11px] text-slate-400 dark:text-slate-500">
-        Leave empty to use the global proxy.{note ? ` ${note}` : ""}
-      </p>
     </div>
   );
 }
@@ -176,7 +155,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [turnSetupOpen, setTurnSetupOpen] = useState(false);
   const [defs, setDefs] = useState([]);
-  const [settingsRow, setSettingsRow] = useState(null);
+  const [settingsModal, setSettingsModal] = useState(null); // { id, kind: 'edit' | 'proxy' }
   const [confirmDisconnect, setConfirmDisconnect] = useState(null);
   const [busyAction, setBusyAction] = useState(null);
   const [statusTimers] = useState(() => new Map());
@@ -358,10 +337,10 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
     },
   };
 
-  const openSettings = (rowId) => setSettingsRow(rowId);
+  const openSettings = (rowId, kind = "proxy") => setSettingsModal({ id: rowId, kind });
   const handleModalSave = async () => {
     await flow.save();
-    setSettingsRow(null);
+    setSettingsModal(null);
   };
 
   // ── Row descriptors (single model for mobile cards + desktop table) ───────
@@ -389,10 +368,10 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "health", label: "Health check Remote channel", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
         { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
       ],
-      editor: (
+      proxyContent: (
         <div className="space-y-4">
-          <ProxyUrlField service="telegram" flow={flow} note="Also accepts mtproxy:// and webproxy:// links (Telegram only)." />
-          <ProxyUrlField service="songbirdRemote" flow={flow} note="Used for outbound requests to remote Songbird instances." />
+          <ProxyUrlField service="telegram" flow={flow} />
+          <ProxyUrlField service="songbirdRemote" flow={flow} />
         </div>
       ),
     },
@@ -419,7 +398,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "health", label: "Health check Push notifications", icon: HeartPulse, disabled: !push?.configured, reason: !push?.configured ? "Push notifications are not configured" : null, onClick: testViaPost("push", "/api/admin/push/test", "Sent") },
         { id: "disconnect", label: "Disconnect Push notifications", icon: Unplug, danger: true, disabled: true, reason: "Nothing to disconnect", onClick: () => {} },
       ],
-      editor: <ProxyUrlField service="push" flow={flow} />,
+      proxyContent: <ProxyUrlField service="push" flow={flow} />,
     },
     {
       id: "mediaWorker",
@@ -435,31 +414,29 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
             : { type: "error", label: "Inactive" }
           : null),
       actions: [
-        { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker") },
+        { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker", "edit") },
         { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => openSettings("mediaWorker") },
         { id: "health", label: "Health check Media worker", icon: HeartPulse, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
-      editor: (
-        <div className="space-y-3">
-          {flow.defsByKey.WORKER_URL && (
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Worker URL</p>
-              <input
-                type="text"
-                value={flow.effectiveValue(flow.defsByKey.WORKER_URL)}
-                disabled={flow.defsByKey.WORKER_URL.envLocked}
-                onChange={(e) => flow.setValue("WORKER_URL", e.target.value)}
-                placeholder="https://worker.example.com"
-                aria-label="Media worker URL"
-                className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
-              />
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">Empty = local worker.</p>
-            </div>
-          )}
-          <ProxyUrlField service="worker" flow={flow} note="Local workers (127.0.0.1) bypass the proxy." />
+      editContent: flow.defsByKey.WORKER_URL ? (
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Worker URL</p>
+          <input
+            type="text"
+            value={flow.effectiveValue(flow.defsByKey.WORKER_URL)}
+            disabled={flow.defsByKey.WORKER_URL?.envLocked}
+            onChange={(e) => flow.setValue("WORKER_URL", e.target.value)}
+            placeholder="https://worker.example.com"
+            aria-label="Media worker URL"
+            className="w-full rounded-xl border border-emerald-200/70 bg-white/90 px-3 py-2 text-sm text-slate-700 outline-hidden transition placeholder:text-slate-300 hover:border-emerald-300 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-300/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:placeholder-slate-600"
+          />
+          <p className="text-[11px] text-slate-400 dark:text-slate-500">Empty = local worker.</p>
         </div>
+      ) : (
+        <p className="text-xs text-slate-400 dark:text-slate-500">Loading settings…</p>
       ),
+      proxyContent: <ProxyUrlField service="worker" flow={flow} />
     },
     {
       id: "storage",
@@ -480,7 +457,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "health", label: "Health check Storage", icon: HeartPulse, onClick: testByRefresh("storage", (p) => p?.storage?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
         { id: "disconnect", label: "Disconnect Storage", icon: Unplug, danger: true, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
       ],
-      editor: <ProxyUrlField service="storage" flow={flow} note="Covers server-side S3 operations; browser uploads go direct." />,
+      proxyContent: <ProxyUrlField service="storage" flow={flow} />,
     },
     {
       id: "turn",
@@ -506,7 +483,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "health", label: "Health check TURN server", icon: HeartPulse, disabled: turnDisabled || !isTurnConfigured, reason: turnDisabled ? "TURN is disabled in settings" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: testViaPost("turn", "/api/admin/turn/test", "Reachable") },
         { id: "disconnect", label: "Disconnect TURN server", icon: Unplug, danger: true, disabled: turnDisabled || !isTurnConfigured || turnEnvManaged || busyAction === "turn", reason: turnEnvManaged ? "Managed via environment variables" : !isTurnConfigured ? "No TURN relay configured" : null, onClick: () => setConfirmDisconnect("turn") },
       ],
-      editor: <ProxyUrlField service="turnApi" flow={flow} note="Applies to the Cloudflare TURN API only; relay media is unaffected." />,
+      proxyContent: <ProxyUrlField service="turnApi" flow={flow} />,
     },
     {
       id: "database",
@@ -529,7 +506,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         { id: "health", label: "Health check Database", icon: HeartPulse, disabled: !isDatabaseConfigured, onClick: testByRefresh("database", (p) => p?.database?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "Active" }) },
         { id: "disconnect", label: "Disconnect Database", icon: Unplug, danger: true, disabled: true, reason: "Database cannot be disconnected", onClick: () => {} },
       ],
-      editor: <ProxyUrlField service="database" flow={flow} note="Native db:* maintenance tooling (pg_dump etc.) bypasses this proxy." />,
+      proxyContent: <ProxyUrlField service="database" flow={flow} />,
     },
   ];
 
@@ -662,17 +639,18 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         </div>
       </div>
 
-      {settingsRow && (() => {
-        const row = rows.find((r) => r.id === settingsRow);
+      {settingsModal && (() => {
+        const row = rows.find((r) => r.id === settingsModal.id);
         if (!row) return null;
+        const content = settingsModal.kind === "edit" ? row.editContent : row.proxyContent;
         return (
-          <Modal title={`${row.label} settings`} onClose={() => setSettingsRow(null)}>
+          <Modal title={`${row.label} settings`} onClose={() => setSettingsModal(null)}>
             <div className="space-y-4">
-              {row.editor}
+              {content}
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setSettingsRow(null)}
+                  onClick={() => setSettingsModal(null)}
                   className={btnSecondary + " disabled:cursor-not-allowed disabled:opacity-50"}
                 >
                   Cancel
