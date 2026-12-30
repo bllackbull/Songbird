@@ -650,6 +650,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{row.label}</p>
+                        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{proxyStateText(row.proxy)}</p>
                         {row.description && (
                           <p className="truncate text-[11px] text-slate-400 dark:text-slate-500 max-[420px]:hidden">{row.description}</p>
                         )}
@@ -660,7 +661,6 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                       <StateCell row={row} />
-                      <span className="text-slate-500 dark:text-slate-400">{proxyStateText(row.proxy)}</span>
                     </div>
                   </div>
                 </div>
