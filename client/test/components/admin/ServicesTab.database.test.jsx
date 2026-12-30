@@ -4,9 +4,9 @@
  * The Database row pings PostgreSQL when one is configured; the proxy
  * action stays disabled for SQLite/local databases.
  */
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi, afterEach } from "vitest";
 import { render } from "vitest-browser-react";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import ServicesTab from "../../../src/components/admin/ServicesTab.jsx";
 
 function makeData(database) {
@@ -21,7 +21,42 @@ function makeData(database) {
   };
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("ServicesTab database row", () => {
+  test("health check result shows in Health column, State stays Active", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (String(url).includes("/api/admin/settings")) {
+        return { ok: true, json: async () => ({ settings: [] }) };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          mediaWorker: {},
+          remoteChannel: {},
+          storage: {},
+          database: { client: "sqlite3", configured: true, reachable: false, latencyMs: null },
+          turn: {},
+          push: {},
+          proxies: {},
+        }),
+      };
+    }));
+    render(
+      <ServicesTab
+        data={makeData({ client: "sqlite3", configured: true, reachable: true, latencyMs: 2 })}
+      />,
+    );
+    const row = page.getByRole("row", { name: /database/i });
+    await expect.element(row.getByText("2ms")).toBeInTheDocument();
+    await userEvent.click(row.getByRole("button", { name: /health check database/i }));
+    // Flash/result lands in Health; State keeps the inherent Active.
+    await expect.element(row.getByText("Unreachable", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("2ms")).not.toBeInTheDocument();
+  });
   test("sqlite mode renders an active Database row with latency", async () => {
     render(
       <ServicesTab

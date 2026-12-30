@@ -99,6 +99,15 @@ function StateCell({ row }) {
   return row.status ? <StatusBadge status={row.status} /> : null;
 }
 
+function HealthCell({ row }) {
+  if (row.healthStatus) return <StatusBadge status={row.healthStatus} />;
+  return (
+    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+      {row.health != null ? `${row.health}ms` : "—"}
+    </span>
+  );
+}
+
 function proxyStateText(proxy) {
   if (!proxy) return "—";
   if (proxy.effective === "direct") return "Direct";
@@ -392,12 +401,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         ? { type: "error", label: "Disabled" }
         : remoteEnvManaged
           ? { type: "env" }
-          : rowStatus.remote ||
-            (remoteChannel
-              ? remoteLinked
-                ? { type: "success", label: "Connected" }
-                : { type: "error", label: "Not configured" }
-              : null),
+          : remoteChannel
+            ? remoteLinked
+              ? { type: "success", label: "Connected" }
+              : { type: "error", label: "Not configured" }
+            : null,
+      healthStatus: rowStatus.remote || null,
       actions: [
         { id: "edit", label: "Edit Telegram", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
         { id: "proxy", label: "Proxy Telegram", icon: Globe, onClick: () => openSettings("telegram") },
@@ -413,6 +422,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       description: remoteFeatureOn ? "Outbound requests to remote Songbird instances." : "Remote channel is disabled",
       managedByEnv: false,
       health: null,
+      healthStatus: null,
       proxy: proxies.songbirdRemote,
       status: remoteFeatureOn
         ? { type: "success", label: "Active" }
@@ -438,12 +448,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       managedByEnv: Boolean(push?.managedByEnv),
       health: null,
       proxy: proxies.push,
-      status: rowStatus.push ||
-        (push
-          ? push.configured
-            ? { type: "success", label: "Active" }
-            : { type: "error", label: "Not configured" }
-          : null),
+      status: push
+        ? push.configured
+          ? { type: "success", label: "Active" }
+          : { type: "error", label: "Not configured" }
+        : null,
+      healthStatus: rowStatus.push || null,
       actions: [
         { id: "edit", label: "Edit Push notifications", icon: Pencil, disabled: true, reason: "No editable settings", onClick: () => {} },
         { id: "proxy", label: "Proxy Push notifications", icon: Globe, onClick: () => openSettings("push") },
@@ -461,12 +471,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       managedByEnv: Boolean(mediaWorker?.managedByEnv),
       health: mediaWorker?.latencyMs ?? null,
       proxy: proxies.worker,
-      status: rowStatus.worker ||
-        (mediaWorker
-          ? mediaWorker.reachable || !mediaWorker.configured
-            ? { type: "success", label: "Active" }
-            : { type: "error", label: "Inactive" }
-          : null),
+      status: mediaWorker
+        ? mediaWorker.reachable || !mediaWorker.configured
+          ? { type: "success", label: "Active" }
+          : { type: "error", label: "Inactive" }
+        : null,
+      healthStatus: rowStatus.worker || null,
       actions: [
         { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker", "edit") },
         { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => openSettings("mediaWorker") },
@@ -507,12 +517,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       managedByEnv: Boolean(storage?.managedByEnv),
       health: storage?.latencyMs ?? null,
       proxy: proxies.storage,
-      status: rowStatus.storage ||
-        (storage
-          ? storageReachable === false
-            ? { type: "error", label: "Unreachable" }
-            : { type: "success", label: "Active" }
-          : null),
+      status: storage
+        ? storageReachable === false
+          ? { type: "error", label: "Unreachable" }
+          : { type: "success", label: "Active" }
+        : null,
+      healthStatus: rowStatus.storage || null,
       actions: [
         { id: "edit", label: "Edit Storage", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
         { id: "proxy", label: "Proxy Storage", icon: Globe, onClick: () => openSettings("storage") },
@@ -535,12 +545,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           ? { type: "error", label: "Not configured" }
           : turnEnvManaged
             ? { type: "env" }
-            : rowStatus.turn ||
-              (turn
-                ? turn.reachable === false
-                  ? { type: "error", label: "Unreachable" }
-                  : { type: "success", label: "Active" }
-                : null),
+            : turn
+              ? turn.reachable === false
+                ? { type: "error", label: "Unreachable" }
+                : { type: "success", label: "Active" }
+              : null,
+      healthStatus: rowStatus.turn || null,
       actions: [
         { id: "edit", label: "Edit TURN server", icon: Pencil, disabled: turnDisabled, reason: turnDisabled ? "TURN is disabled in settings" : null, onClick: () => setTurnSetupOpen(true) },
         { id: "proxy", label: "Proxy TURN server", icon: Globe, onClick: () => openSettings("turn") },
@@ -560,12 +570,12 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       proxy: proxies.database,
       status: !isDatabaseConfigured
         ? { type: "error", label: "Disabled" }
-        : rowStatus.database ||
-          (database
-            ? database.reachable === false
-              ? { type: "error", label: "Unreachable" }
-              : { type: "success", label: "Active" }
-            : null),
+        : database
+          ? database.reachable === false
+            ? { type: "error", label: "Unreachable" }
+            : { type: "success", label: "Active" }
+          : null,
+      healthStatus: rowStatus.database || null,
       actions: [
         { id: "edit", label: "Edit Database", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
         { id: "proxy", label: "Proxy Database", icon: Globe, disabled: !databaseRemote, reason: "Proxy applies to remote PostgreSQL only", onClick: () => openSettings("database") },
@@ -665,9 +675,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                       <StateCell row={row} />
-                      {row.health != null && (
-                        <span className="text-slate-400 dark:text-slate-500">{row.health}ms</span>
-                      )}
+                      <HealthCell row={row} />
                     </div>
                   </div>
                 </div>
@@ -712,8 +720,8 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                       <td className={tdCls}>
                         <StateCell row={row} />
                       </td>
-                      <td className={tdCls + " text-[11px] text-slate-500 dark:text-slate-400"}>
-                        {row.health != null ? `${row.health}ms` : "—"}
+                      <td className={tdCls}>
+                        <HealthCell row={row} />
                       </td>
                       <td className={tdCls + " text-[11px] text-slate-500 dark:text-slate-400"}>
                         {proxyStateText(row.proxy)}
