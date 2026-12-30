@@ -295,6 +295,8 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
 
   // ── Test handlers ──────────────────────────────────────────────────────────
 
+  const latencyLabel = (ms) => (ms != null ? `${ms}ms` : "OK");
+
   const testByRefresh = (key, pick) => async () => {
     flashStatus(key, "busy", "Checking…");
     try {
@@ -480,7 +482,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       actions: [
         { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker", "edit") },
         { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => openSettings("mediaWorker") },
-        { id: "health", label: "Health check Media worker", icon: HeartPulse, disabled: !mediaWorker?.configured, reason: !mediaWorker?.configured ? "No external worker configured" : null, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "OK" } : { ok: false, label: "Inactive" }) },
+        { id: "health", label: "Health check Media worker", icon: HeartPulse, disabled: !mediaWorker?.configured, reason: !mediaWorker?.configured ? "No external worker configured" : null, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: latencyLabel(p?.mediaWorker?.latencyMs) } : { ok: false, label: "Inactive" }) },
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
       editContent: flow.defsByKey.WORKER_URL ? (
@@ -526,7 +528,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       actions: [
         { id: "edit", label: "Edit Storage", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
         { id: "proxy", label: "Proxy Storage", icon: Globe, onClick: () => openSettings("storage") },
-        { id: "health", label: "Health check Storage", icon: HeartPulse, onClick: testByRefresh("storage", (p) => p?.storage?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "OK" }) },
+        { id: "health", label: "Health check Storage", icon: HeartPulse, onClick: testByRefresh("storage", (p) => p?.storage?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: latencyLabel(p?.storage?.latencyMs) }) },
         { id: "disconnect", label: "Disconnect Storage", icon: Unplug, danger: true, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
       ],
       proxyContent: <ProxyUrlField service="storage" flow={flow} />,
@@ -579,7 +581,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       actions: [
         { id: "edit", label: "Edit Database", icon: Pencil, disabled: true, reason: "Configured via environment variables", onClick: () => {} },
         { id: "proxy", label: "Proxy Database", icon: Globe, disabled: !databaseRemote, reason: "Proxy applies to remote PostgreSQL only", onClick: () => openSettings("database") },
-        { id: "health", label: "Health check Database", icon: HeartPulse, disabled: !isDatabaseConfigured, onClick: testByRefresh("database", (p) => p?.database?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: "OK" }) },
+        { id: "health", label: "Health check Database", icon: HeartPulse, disabled: !isDatabaseConfigured, onClick: testByRefresh("database", (p) => p?.database?.reachable === false ? { ok: false, label: "Unreachable" } : { ok: true, label: latencyLabel(p?.database?.latencyMs) }) },
         { id: "disconnect", label: "Disconnect Database", icon: Unplug, danger: true, disabled: true, reason: "Database cannot be disconnected", onClick: () => {} },
       ],
       proxyContent: <ProxyUrlField service="database" flow={flow} />,

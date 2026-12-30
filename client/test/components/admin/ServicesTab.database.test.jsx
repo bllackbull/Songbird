@@ -52,9 +52,8 @@ describe("ServicesTab database row", () => {
     const row = page.getByRole("row", { name: /database/i });
     await expect.element(row.getByText("2ms")).toBeInTheDocument();
     await userEvent.click(row.getByRole("button", { name: /health check database/i }));
-    // Result lands in Health as "OK" (never "Active" — that's State vocabulary);
-    // State keeps the inherent Active.
-    await expect.element(row.getByText("OK", { exact: true })).toBeInTheDocument();
+    // Result lands in Health as the fresh latency; State keeps the inherent Active.
+    await expect.element(row.getByText("7ms", { exact: true })).toBeInTheDocument();
     await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
     await expect.element(row.getByText("2ms")).not.toBeInTheDocument();
   });
