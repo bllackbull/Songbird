@@ -14,7 +14,7 @@ import {
   PhoneCall,
   Unplug,
 } from "../../icons/lucide.js";
-import { TelegramIcon } from "../../icons/BrandIcons.jsx";
+import { TelegramIcon, SongbirdIcon } from "../../icons/BrandIcons.jsx";
 import Tooltip from "../common/Tooltip.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import { api, btnPrimary, btnSecondary, cardCls, iconBtn } from "./adminShared.js";
@@ -365,7 +365,8 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
   // Cancel (or X/backdrop) discards this modal's drafts; Okay keeps them
   // for the page-level Save bar.
   const MODAL_DRAFT_KEYS = {
-    remoteChannel: { proxy: ["REMOTE_CHANNEL_TELEGRAM_PROXY_URL", "REMOTE_CHANNEL_SONGBIRD_PROXY_URL"] },
+    telegram: { proxy: ["REMOTE_CHANNEL_TELEGRAM_PROXY_URL"] },
+    songbird: { proxy: ["REMOTE_CHANNEL_SONGBIRD_PROXY_URL"] },
     push: { proxy: ["PUSH_PROXY_URL"] },
     mediaWorker: { edit: ["WORKER_URL"], proxy: ["WORKER_PROXY_URL"] },
     storage: { proxy: ["STORAGE_PROXY_URL"] },
@@ -383,9 +384,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
 
   const rows = [
     {
-      id: "remoteChannel",
+      id: "telegram",
       icon: TelegramIcon,
-      label: "Remote channel",
+      label: "Telegram",
       description: remoteDescription,
       managedByEnv: remoteEnvManaged,
       proxy: proxies.telegram,
@@ -400,17 +401,28 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                 : { type: "error", label: "Not configured" }
               : null),
       actions: [
-        { id: "edit", label: "Edit Remote channel", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
-        { id: "proxy", label: "Proxy Remote channel", icon: Globe, onClick: () => openSettings("remoteChannel") },
-        { id: "health", label: "Health check Remote channel", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
-        { id: "disconnect", label: "Disconnect Remote channel", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
+        { id: "edit", label: "Edit Telegram", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
+        { id: "proxy", label: "Proxy Telegram", icon: Globe, onClick: () => openSettings("telegram") },
+        { id: "health", label: "Health check Telegram", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
+        { id: "disconnect", label: "Disconnect Telegram", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
       ],
-      proxyContent: (
-        <div className="space-y-4">
-          <ProxyUrlField service="telegram" flow={flow} />
-          <ProxyUrlField service="songbirdRemote" flow={flow} />
-        </div>
-      ),
+      proxyContent: <ProxyUrlField service="telegram" flow={flow} />,
+    },
+    {
+      id: "songbird",
+      icon: SongbirdIcon,
+      label: "Songbird",
+      description: remoteFeatureOn ? "Outbound requests to remote Songbird instances." : "Remote channel is disabled",
+      managedByEnv: false,
+      proxy: proxies.songbirdRemote,
+      status: !remoteFeatureOn ? { type: "error", label: "Disabled" } : null,
+      actions: [
+        { id: "edit", label: "Edit Songbird", icon: Pencil, disabled: true, reason: "No editable settings", onClick: () => {} },
+        { id: "proxy", label: "Proxy Songbird", icon: Globe, onClick: () => openSettings("songbird") },
+        { id: "health", label: "Health check Songbird", icon: HeartPulse, disabled: true, reason: "No health check available", onClick: () => {} },
+        { id: "disconnect", label: "Disconnect Songbird", icon: Unplug, danger: true, disabled: true, reason: "Nothing to disconnect", onClick: () => {} },
+      ],
+      proxyContent: <ProxyUrlField service="songbirdRemote" flow={flow} />,
     },
     {
       id: "push",

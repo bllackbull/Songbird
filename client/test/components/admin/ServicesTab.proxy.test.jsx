@@ -96,7 +96,8 @@ describe("ServicesTab proxy editing", () => {
     mockFetch(makeDefs());
     render(<ServicesTab data={makeData()} />);
     for (const [name, base] of [
-      ["Remote channel", "Remote channel"],
+      ["Telegram", "Telegram"],
+      ["Songbird", "Songbird"],
       ["Push notifications", "Push notifications"],
       ["Media worker", "Media worker"],
       ["Storage", "Storage"],
@@ -124,6 +125,19 @@ describe("ServicesTab proxy editing", () => {
     await expect
       .element(pushRow.getByRole("button", { name: /disconnect push notifications/i }))
       .toBeDisabled();
+    const songbirdRow = page.getByRole("row", { name: /songbird/i });
+    await expect
+      .element(songbirdRow.getByRole("button", { name: /edit songbird/i }))
+      .toBeDisabled();
+    await expect
+      .element(songbirdRow.getByRole("button", { name: /health check songbird/i }))
+      .toBeDisabled();
+    await expect
+      .element(songbirdRow.getByRole("button", { name: /disconnect songbird/i }))
+      .toBeDisabled();
+    await expect
+      .element(songbirdRow.getByRole("button", { name: /proxy songbird/i }))
+      .toBeEnabled();
     const storageRow = page.getByRole("row", { name: /storage/i });
     await expect
       .element(storageRow.getByRole("button", { name: /disconnect storage/i }))

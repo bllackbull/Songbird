@@ -45,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ServicesTab Remote channel row", () => {
+describe("ServicesTab Telegram row", () => {
   test("env-managed Telegram credentials show an environment badge", async () => {
     mockFetch();
     render(
@@ -58,13 +58,13 @@ describe("ServicesTab Remote channel row", () => {
         })}
       />,
     );
-    const row = page.getByRole("row", { name: /Remote channel/i });
-    await expect.element(row.getByText("Remote channel")).toBeInTheDocument();
+    const row = page.getByRole("row", { name: /telegram/i });
+    await expect.element(row.getByText("Telegram", { exact: true })).toBeInTheDocument();
     await expect
-      .element(row.getByRole("button", { name: /edit remote channel/i }))
+      .element(row.getByRole("button", { name: /edit telegram/i }))
       .toBeDisabled();
     await expect
-      .element(row.getByRole("button", { name: /disconnect remote channel/i }))
+      .element(row.getByRole("button", { name: /disconnect telegram/i }))
       .toBeDisabled();
     await expect.element(row.getByText("environment")).toBeInTheDocument();
     await expect
@@ -84,12 +84,12 @@ describe("ServicesTab Remote channel row", () => {
         })}
       />,
     );
-    const row = page.getByRole("row", { name: /remote channel/i });
+    const row = page.getByRole("row", { name: /telegram/i });
     await expect
-      .element(row.getByRole("button", { name: /disconnect remote channel/i }))
+      .element(row.getByRole("button", { name: /disconnect telegram/i }))
       .toBeDisabled();
     await expect
-      .element(row.getByRole("button", { name: /edit remote channel/i }))
+      .element(row.getByRole("button", { name: /edit telegram/i }))
       .not.toBeDisabled();
   });
 });
