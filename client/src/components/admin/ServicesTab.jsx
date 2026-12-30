@@ -415,7 +415,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       description: remoteFeatureOn ? "Outbound requests to remote Songbird instances." : "Remote channel is disabled",
       managedByEnv: false,
       proxy: proxies.songbirdRemote,
-      status: !remoteFeatureOn ? { type: "error", label: "Disabled" } : null,
+      status: remoteFeatureOn
+        ? { type: "success", label: "Active" }
+        : { type: "error", label: "Disabled" },
       actions: [
         { id: "edit", label: "Edit Songbird", icon: Pencil, disabled: true, reason: "No editable settings", onClick: () => {} },
         { id: "proxy", label: "Proxy Songbird", icon: Globe, onClick: () => openSettings("songbird") },

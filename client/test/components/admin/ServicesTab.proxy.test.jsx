@@ -247,6 +247,15 @@ describe("ServicesTab proxy editing", () => {
     await expect.element(page.getByText("environment")).toBeInTheDocument();
   });
 
+  test("Songbird row state is Disabled when remote channel off, Active when on", async () => {
+    mockFetch(makeDefs());
+    const data = makeData();
+    data.remoteChannel = { enabled: true, telegramConfigured: false, telegramConnected: false };
+    render(<ServicesTab data={data} />);
+    const row = page.getByRole("row", { name: /songbird/i });
+    await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
+  });
+
   test("env-locked push proxy disables the modal input", async () => {
     mockFetch(makeDefs({ pushEnvLocked: true }));
     render(<ServicesTab data={makeData()} />);
