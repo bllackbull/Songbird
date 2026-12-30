@@ -37,7 +37,7 @@ describe("ServicesTab database row", () => {
           mediaWorker: {},
           remoteChannel: {},
           storage: {},
-          database: { client: "sqlite3", configured: true, reachable: false, latencyMs: null },
+          database: { client: "sqlite3", configured: true, reachable: true, latencyMs: 7 },
           turn: {},
           push: {},
           proxies: {},
@@ -52,8 +52,9 @@ describe("ServicesTab database row", () => {
     const row = page.getByRole("row", { name: /database/i });
     await expect.element(row.getByText("2ms")).toBeInTheDocument();
     await userEvent.click(row.getByRole("button", { name: /health check database/i }));
-    // Flash/result lands in Health; State keeps the inherent Active.
-    await expect.element(row.getByText("Unreachable", { exact: true })).toBeInTheDocument();
+    // Result lands in Health as "OK" (never "Active" — that's State vocabulary);
+    // State keeps the inherent Active.
+    await expect.element(row.getByText("OK", { exact: true })).toBeInTheDocument();
     await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
     await expect.element(row.getByText("2ms")).not.toBeInTheDocument();
   });
