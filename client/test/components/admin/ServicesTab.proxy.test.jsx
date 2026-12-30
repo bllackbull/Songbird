@@ -194,6 +194,8 @@ describe("ServicesTab proxy editing", () => {
     const toggle = page.getByRole("switch", { name: /global proxy/i });
     await expect.element(toggle).toBeEnabled();
     await userEvent.click(toggle);
+    // Off-state must not look disabled — only env-lock disables the toggle.
+    await expect.element(toggle).toBeEnabled();
     await expect.element(page.getByLabelText("Global proxy URL")).toHaveValue("http://global.example.com:8080");
 
     await userEvent.click(page.getByRole("button", { name: "Save" }));
@@ -283,7 +285,8 @@ describe("ServicesTab proxy editing", () => {
     render(<ServicesTab data={data} />);
     const row = page.getByRole("row", { name: /media worker/i });
     await expect.element(row.getByText("environment")).toBeInTheDocument();
-    await expect.element(row.getByText("Active", { exact: true })).toBeInTheDocument();
+    // Badge replaces the status label rather than stacking under it.
+    await expect.element(row.getByText("Active", { exact: true })).not.toBeInTheDocument();
   });
 
   test("env-locked worker proxy input is disabled in the proxy modal", async () => {
