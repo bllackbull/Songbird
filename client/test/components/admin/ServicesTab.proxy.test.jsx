@@ -267,6 +267,15 @@ describe("ServicesTab proxy editing", () => {
       .toBeDisabled();
   });
 
+  test("health check locks when the external media worker is not configured", async () => {
+    mockFetch(makeDefs());
+    render(<ServicesTab data={makeData()} />);
+    const row = page.getByRole("row", { name: /media worker/i });
+    await expect
+      .element(row.getByRole("button", { name: /health check media worker/i }))
+      .toBeDisabled();
+  });
+
   test("env-locked WORKER_URL disables worker Disconnect with reason", async () => {
     mockFetch(makeDefs({ workerEnvLocked: true }));
     const data = makeData();

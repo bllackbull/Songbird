@@ -140,8 +140,10 @@ describe("ServicesTab TURN server row", () => {
       .element(row.getByRole("button", { name: /edit turn server/i }))
       .not.toBeDisabled();
     await expect
-      .element(row.getByText("TURN relay · 18ms"))
+      .element(row.getByText("TURN relay"))
       .toBeInTheDocument();
+    await expect.element(row.getByText("18ms")).toBeInTheDocument();
+    await expect.element(row.getByText("TURN relay · 18ms")).not.toBeInTheDocument();
     await expect
       .element(row.getByText("Active", { exact: true }))
       .toBeInTheDocument();

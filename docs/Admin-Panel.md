@@ -112,7 +112,7 @@ Manage DMs, groups, and channels:
 
 ## Services Tab
 
-One row per backend service (Telegram, Songbird, Push notifications, Media worker, Storage, TURN server, Database), showing status, latency, and the effective outbound proxy. Every row shows the same four actions in the same order — **Edit**, **Proxy**, **Health check**, and **Disconnect** (clear config / unlink, with confirmation) — always visible, never hover-only. Actions that cannot apply to a service stay visible but locked, with a tooltip explaining why (for example "Managed via environment variables").
+One row per backend service (Telegram, Songbird, Push notifications, Media worker, Storage, TURN server, Database), showing status, health (latency), and the effective outbound proxy. Every row shows the same four actions in the same order — **Edit**, **Proxy**, **Health check**, and **Disconnect** (clear config / unlink, with confirmation) — always visible, never hover-only. Actions that cannot apply to a service stay visible but locked, with a tooltip explaining why (for example "Managed via environment variables").
 
 ### Proxies
 

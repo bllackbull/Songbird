@@ -39,8 +39,10 @@ describe("ServicesTab database row", () => {
       .element(row.getByRole("button", { name: /health check database/i }))
       .toBeEnabled();
     await expect
-      .element(row.getByText("SQLite · local · 2ms"))
+      .element(row.getByText("SQLite · local"))
       .toBeInTheDocument();
+    await expect.element(row.getByText("2ms")).toBeInTheDocument();
+    await expect.element(row.getByText("SQLite · local · 2ms")).not.toBeInTheDocument();
     await expect
       .element(row.getByText("Active", { exact: true }))
       .toBeInTheDocument();
@@ -96,8 +98,21 @@ describe("ServicesTab database row", () => {
       .element(row.getByRole("button", { name: /proxy database/i }))
       .toBeEnabled();
     await expect
-      .element(row.getByText("PostgreSQL · 12ms"))
+      .element(row.getByText("PostgreSQL"))
       .toBeInTheDocument();
+    await expect.element(row.getByText("12ms")).toBeInTheDocument();
+    await expect.element(row.getByText("PostgreSQL · 12ms")).not.toBeInTheDocument();
+  });
+
+  test("unconfigured database locks the health check", async () => {
+    render(
+      <ServicesTab data={makeData({ client: "sqlite3", configured: false, reachable: null, latencyMs: null })} />,
+    );
+    const row = page.getByRole("row", { name: /database/i });
+    await expect
+      .element(row.getByRole("button", { name: /health check database/i }))
+      .toBeDisabled();
+    await expect.element(row.getByText("Disabled", { exact: true })).toBeInTheDocument();
   });
 
   test("unreachable postgres reports Unreachable", async () => {

@@ -91,5 +91,8 @@ describe("ServicesTab Telegram row", () => {
     await expect
       .element(row.getByRole("button", { name: /edit telegram/i }))
       .not.toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /health check telegram/i }))
+      .toBeDisabled();
   });
 });

@@ -236,7 +236,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
 
   const workerDescription = mediaWorker?.configured
     ? mediaWorker.reachable
-      ? `Reachable${mediaWorker.latencyMs != null ? ` · ${mediaWorker.latencyMs}ms` : ""}`
+      ? "Reachable"
       : "Configured but unreachable."
     : "Local fallback mode — no external worker configured.";
 
@@ -252,9 +252,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         : "Not linked — set up to link Telegram.";
 
   const storageReachable = storage?.reachable;
-  const storageDescription =
-    `Driver: ${storage?.driver || "local"}` +
-    (storageReachable && storage?.latencyMs != null ? ` · ${storage.latencyMs}ms` : "");
+  const storageDescription = `Driver: ${storage?.driver || "local"}`;
 
   const isPostgres = database?.client === "postgres";
   const isDatabaseConfigured = database?.configured !== false;
@@ -264,12 +262,10 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
     : isPostgres
       ? database?.reachable === false
         ? "PostgreSQL configured but unreachable."
-        : `PostgreSQL` +
-          (database?.reachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "")
+        : "PostgreSQL"
       : database?.reachable === false
         ? "SQLite unreachable."
-        : `SQLite · local` +
-          (database?.reachable && database?.latencyMs != null ? ` · ${database.latencyMs}ms` : "");
+        : "SQLite · local";
 
   const isTurnConfigured = Boolean(turn?.configured);
   const turnEnvManaged = Boolean(
@@ -284,8 +280,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
         ? "TURN settings are set in .env"
         : turn.reachable === false
           ? "Configured but unreachable."
-          : (turn.managed ? "Cloudflare TURN" : "TURN relay") +
-            (turn.reachable && turn.latencyMs != null ? ` · ${turn.latencyMs}ms` : "");
+          : turn.managed
+            ? "Cloudflare TURN"
+            : "TURN relay";
 
   // ── Test handlers ──────────────────────────────────────────────────────────
 
@@ -389,6 +386,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "Telegram",
       description: remoteDescription,
       managedByEnv: remoteEnvManaged,
+      health: null,
       proxy: proxies.telegram,
       status: !remoteFeatureOn
         ? { type: "error", label: "Disabled" }
@@ -403,7 +401,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       actions: [
         { id: "edit", label: "Edit Telegram", icon: Pencil, disabled: !remoteFeatureOn || remoteEnvManaged, reason: remoteEnvManaged ? "Managed via environment variables" : null, onClick: () => setSetupOpen(true) },
         { id: "proxy", label: "Proxy Telegram", icon: Globe, onClick: () => openSettings("telegram") },
-        { id: "health", label: "Health check Telegram", icon: HeartPulse, disabled: !remoteFeatureOn, reason: !remoteFeatureOn ? "Remote channel is disabled" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
+        { id: "health", label: "Health check Telegram", icon: HeartPulse, disabled: !remoteFeatureOn || !remoteLinked, reason: !remoteFeatureOn ? "Remote channel is disabled" : !remoteLinked ? "Telegram is not linked" : null, onClick: testViaPost("remote", "/api/admin/remote-channel/test", "Connected") },
         { id: "disconnect", label: "Disconnect Telegram", icon: Unplug, danger: true, disabled: !remoteFeatureOn || remoteEnvManaged || !remoteLinked || busyAction === "remote", reason: remoteEnvManaged ? "Managed via environment variables" : !remoteLinked ? "Telegram is not linked" : null, onClick: () => setConfirmDisconnect("remote") },
       ],
       proxyContent: <ProxyUrlField service="telegram" flow={flow} />,
@@ -414,6 +412,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "Songbird",
       description: remoteFeatureOn ? "Outbound requests to remote Songbird instances." : "Remote channel is disabled",
       managedByEnv: false,
+      health: null,
       proxy: proxies.songbirdRemote,
       status: remoteFeatureOn
         ? { type: "success", label: "Active" }
@@ -437,6 +436,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
           : "VAPID configured."
         : "Not configured — set VAPID keys in .env.",
       managedByEnv: Boolean(push?.managedByEnv),
+      health: null,
       proxy: proxies.push,
       status: rowStatus.push ||
         (push
@@ -459,6 +459,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "Media worker",
       description: workerDescription,
       managedByEnv: Boolean(mediaWorker?.managedByEnv),
+      health: mediaWorker?.latencyMs ?? null,
       proxy: proxies.worker,
       status: rowStatus.worker ||
         (mediaWorker
@@ -469,7 +470,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       actions: [
         { id: "edit", label: "Edit Media worker", icon: Pencil, onClick: () => openSettings("mediaWorker", "edit") },
         { id: "proxy", label: "Proxy Media worker", icon: Globe, onClick: () => openSettings("mediaWorker") },
-        { id: "health", label: "Health check Media worker", icon: HeartPulse, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
+        { id: "health", label: "Health check Media worker", icon: HeartPulse, disabled: !mediaWorker?.configured, reason: !mediaWorker?.configured ? "No external worker configured" : null, onClick: testByRefresh("worker", (p) => p?.mediaWorker?.reachable || !p?.mediaWorker?.configured ? { ok: true, label: "Active" } : { ok: false, label: "Inactive" }) },
         { id: "disconnect", label: "Disconnect Media worker", icon: Unplug, danger: true, disabled: !mediaWorker?.configured || flow.defsByKey.WORKER_URL?.envLocked || busyAction === "worker", reason: flow.defsByKey.WORKER_URL?.envLocked ? "Managed via environment variables" : !mediaWorker?.configured ? "No external worker configured" : null, onClick: () => setConfirmDisconnect("worker") },
       ],
       editContent: flow.defsByKey.WORKER_URL ? (
@@ -504,6 +505,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "Storage",
       description: storageDescription,
       managedByEnv: Boolean(storage?.managedByEnv),
+      health: storage?.latencyMs ?? null,
       proxy: proxies.storage,
       status: rowStatus.storage ||
         (storage
@@ -525,6 +527,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "TURN server",
       description: turnDescription,
       managedByEnv: turnEnvManaged,
+      health: turn?.latencyMs ?? null,
       proxy: proxies.turnApi,
       status: turnDisabled
         ? { type: "error", label: "Disabled" }
@@ -553,6 +556,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
       label: "Database",
       description: databaseDescription,
       managedByEnv: Boolean(database?.managedByEnv),
+      health: database?.latencyMs ?? null,
       proxy: proxies.database,
       status: !isDatabaseConfigured
         ? { type: "error", label: "Disabled" }
@@ -661,6 +665,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                       <StateCell row={row} />
+                      {row.health != null && (
+                        <span className="text-slate-400 dark:text-slate-500">{row.health}ms</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -678,6 +685,7 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
               <tr>
                 <th className={thCls}>Service</th>
                 <th className={thCls + " w-[150px]"}>State</th>
+                <th className={thCls + " w-[90px]"}>Health</th>
                 <th className={thCls + " w-[210px]"}>Proxy</th>
                 <th className={thCls}>Actions</th>
               </tr>
@@ -703,6 +711,9 @@ const ServicesTab = forwardRef(function ServicesTab({ data, onMutated }, ref) {
                       </td>
                       <td className={tdCls}>
                         <StateCell row={row} />
+                      </td>
+                      <td className={tdCls + " text-[11px] text-slate-500 dark:text-slate-400"}>
+                        {row.health != null ? `${row.health}ms` : "—"}
                       </td>
                       <td className={tdCls + " text-[11px] text-slate-500 dark:text-slate-400"}>
                         {proxyStateText(row.proxy)}
