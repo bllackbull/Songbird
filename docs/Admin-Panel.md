@@ -112,13 +112,17 @@ Manage DMs, groups, and channels:
 
 ## Services Tab
 
-One row per backend service (Telegram, Songbird, Push notifications, Media worker, Storage, TURN server, Database), showing status in the State column, latency and health-check results in the Health column, and the effective outbound proxy. Every row shows the same four actions in the same order — **Edit**, **Proxy**, **Health check**, and **Disconnect** (clear config / unlink, with confirmation) — always visible, never hover-only. Actions that cannot apply to a service stay visible but locked, with a tooltip explaining why (for example "Managed via environment variables").
+One row per service, showing status in the State column, latency and health-check results in the Health column, and the effective outbound proxy.
 
 ### Proxies
 
-Every service can set its own proxy URL (Edit/Proxy buttons open a settings modal). Resolution is implicit: a service's own URL when set (**Custom**), otherwise the global proxy at the top of the tab when set and enabled (**Global**), otherwise a direct connection. The global proxy card has a toggle: turning it off disables it without clearing the URL. When `GLOBAL_PROXY_URL` is set via environment, the row locks enabled. Local targets (loopback, `*.internal`) always bypass it. The Telegram row holds the MTProto proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted. The Songbird row holds the Songbird-to-Songbird proxy; only its Proxy button works (there is nothing else to edit, check, or disconnect).
+Every service can set its own proxy URL. Resolution is implicit: a service's own URL when set (**Custom**), otherwise the global proxy at the top of the tab when set and enabled (**Global**), otherwise a direct connection. The Telegram row holds the MTProto proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted.
 
-Proxy edits happen in the settings modal: **Okay** keeps your changes as a draft for the Save bar at the top of the tab, while **Cancel** (or the X / backdrop) discards them. Every proxy has its own environment variable (see Environment Variables); when it is set, the input locks and the service row shows an “environment” badge in its State column. Changes flagged "Restart required" (Telegram, Push, Storage, Database, and the global proxy) take effect after a server restart; the same restart prompt appears after saving. The Database proxy applies to remote PostgreSQL only (native `db:*` maintenance tooling bypasses it), and the TURN proxy covers only the Cloudflare credential API — relay media itself is unaffected.
+:::warning Proxy edits
+
+Telegram, Push, Storage, Database and the global proxy edits only take effect after a server restart.
+
+:::
 
 ## Settings Tab
 
@@ -168,7 +172,6 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 
 - Presigned URL expiry in seconds — restart required
 - Auto-configure bucket CORS — restart required
-- External media worker URL — now in the [Services tab](#services-tab) Media worker Edit modal (nullable, live)
 - Worker fallback timeout in ms (live)
 
 #### Realtime (restart required)
@@ -183,10 +186,6 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 - Allow media streaming option
 - Tick mode
 - Polling and queue configuration
-
-#### Proxies
-
-Proxy settings moved to the [Services tab](#proxies) — each service owns its proxy there (own URL, else the global proxy, else direct).
 
 #### Calls
 
@@ -241,17 +240,17 @@ Perform system administration tasks:
 
 ### Database Operations
 
-**Backup**
+#### Backup
 
 - Download a timestamped engine-native database backup
 - SQLite downloads a `.db` file; PostgreSQL downloads a native `.dump` archive created with `pg_dump`
 
-**Restore**
+#### Restore
 
 - SQLite backups can be uploaded and restored while the service is running
 - PostgreSQL restore is deliberately offline-only: stop Songbird, then use `npm run db:restore -- -y --file <backup.dump>`
 
-**Vacuum**
+#### Vacuum
 
 - SQLite compacts the database file with `VACUUM`
 - PostgreSQL runs native `VACUUM ANALYZE`
@@ -259,19 +258,19 @@ Perform system administration tasks:
 
 ### System Control
 
-**Version Check**
+#### Version Check
 
 - Check current installed version
 - Compare with latest GitHub release
 - See if update is available
 
-**Restart Service**
+#### Restart Service
 
 - Restart the Songbird server
 - Applies pending changes
 - Reconnects all clients
 
-**Stop Service**
+#### Stop Service
 
 - Gracefully stop the Songbird server
 - Requires manual start via systemd/Docker
@@ -287,14 +286,14 @@ Service control (restart/stop) requires the right setup depending on deployment:
 
 ### Danger Zone
 
-**Clear All Messages**
+#### Clear All Messages
 
 - Delete all messages from all chats
 - Preserves chat structure and membership
 - Preserves user accounts
 - Irreversible operation
 
-**Reset Database**
+#### Reset Database
 
 - Clears users, chats, messages, sessions, and stored message files while preserving the schema and runtime settings
 - Irreversible operation
@@ -354,4 +353,8 @@ npm run db:vacuum
 npm run db:inspect
 ```
 
+:::info
+
 See [Database Commands](./Database-Commands.md) for full CLI reference.
+
+:::
