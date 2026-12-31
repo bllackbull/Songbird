@@ -429,6 +429,7 @@ export function makeApp(overrides = {}) {
     adminDeleteUser: () => {},
     adminDeleteChat: () => {},
     vacuumDatabase: () => {},
+    checkpointDatabase: () => {},
     reloadDatabase: () => {},
     restoreDatabase: () => {},
     adminClearAllMessages: () => {},

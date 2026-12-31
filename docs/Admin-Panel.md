@@ -200,6 +200,7 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 #### Secrets (owner-only)
 
 - Read-only system secrets: Remote channel tick secret, Worker webhook secret, Admin API token. Visible only to the server owner, never to admins.
+- Database backup and restore are also owner-only: backup files contain these secrets (persisted in `app_settings`) and a restored database replaces all user roles.
 
 :::info Environment Override
 

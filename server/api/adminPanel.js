@@ -137,6 +137,7 @@ function registerAdminPanelRoutes(app, deps) {
     pruneOrphanAvatarObjects = deps.pruneOrphanAvatarObjects,
     // maintenance
     vacuumDatabase,
+    checkpointDatabase,
     reloadDatabase,
     adminClearAllMessages,
     adminResetDatabase,
@@ -1721,7 +1722,7 @@ function registerAdminPanelRoutes(app, deps) {
 
   // ─── Maintenance ─────────────────────────────────────────────────────────────
 
-  app.get("/api/admin/maintenance/info", (req, res) => {
+  app.get("/api/admin/maintenance/info", async (req, res) => {
     if (!requireAdmin(req, res)) return;
     const postgres = dbConfig?.client === "postgres";
     res.json({
@@ -1731,6 +1732,8 @@ function registerAdminPanelRoutes(app, deps) {
       deleteAvailable: postgres,
       offlineRestoreRequired: postgres,
       offlineDeleteRequired: postgres,
+      // Backup/restore are owner-only (GHSA-3qmq-cwc2-wm9m).
+      backupAvailable: (await resolveMaybePromise(isUserOwner(((req.adminSession || getSessionFromRequest(req)) || {}).id))) === true,
     });
   });
 
@@ -2027,9 +2030,15 @@ function registerAdminPanelRoutes(app, deps) {
   });
 
   // Download the live database file directly to the admin's device.
+  // Owner-only: the backup contains the system secrets persisted in
+  // app_settings (ADMIN_API_TOKEN, WEBHOOK_SECRET, STORAGE_ENCRYPTION_KEY,
+  // VAPID keys) which are denied to admins at /api/admin/secrets.
   app.get("/api/admin/maintenance/download-db", async (req, res) => {
     const session = requireAdmin(req, res);
     if (!session) return;
+    if (!(await actorIsOwner(session))) {
+      return res.status(403).json({ error: "Owner access required." });
+    }
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 
     if (dbConfig?.client === "postgres") {
@@ -2057,6 +2066,8 @@ function registerAdminPanelRoutes(app, deps) {
       return res.status(404).json({ error: "Database file not found." });
     }
     try { await resolveMaybePromise(vacuumDatabase()); } catch {}
+    // Flush the WAL so the served file contains all recent writes.
+    try { if (typeof checkpointDatabase === "function") checkpointDatabase(); } catch {}
     const downloadName = `songbird-backup-${stamp}.db`;
     log(session, "db.backup", { targetType: "system", targetLabel: downloadName });
     res.download(dbPath, downloadName, (err) => {
@@ -2073,9 +2084,15 @@ function registerAdminPanelRoutes(app, deps) {
 
   app.post(
     "/api/admin/maintenance/restore",
-    // Gate auth before multer buffers the upload.
+    // Gate auth before multer buffers the upload. Owner-only: a restored
+    // database replaces all roles, so a restore grants full control.
     (req, res, next) => {
       if (!requireAdmin(req, res)) return;
+      if (!actorIsOwner(req.adminSession || getSessionFromRequest(req))) {
+        // resolveMaybePromise-style async owner check runs in the handler below
+        next();
+        return;
+      }
       // pg_restore --clean cannot safely run through the process that owns live
       // database connections. The offline CLI detects a running server first.
       if (dbConfig?.client === "postgres") {
@@ -2089,6 +2106,9 @@ function registerAdminPanelRoutes(app, deps) {
     async (req, res) => {
     const session = requireAdmin(req, res);
     if (!session) return;
+    if (!(await actorIsOwner(session))) {
+      return res.status(403).json({ error: "Owner access required." });
+    }
 
     const file = req.file;
     if (!file || !file.buffer?.length) {

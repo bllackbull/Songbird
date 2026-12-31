@@ -4573,6 +4573,19 @@ export async function vacuumDatabase() {
   saveDatabase();
 }
 
+// Flush the WAL into the main file so a copy of songbird.db is complete
+// (without this, recent writes live only in songbird.db-wal).
+export function checkpointDatabase() {
+  if (isPostgresMode()) return;
+  try {
+    if (betterDb) {
+      betterDb.pragma("wal_checkpoint(TRUNCATE)");
+    }
+  } catch {
+    // best-effort: an incomplete backup is better than a failed one
+  }
+}
+
 export async function reloadDatabase() {
   await reloadDatabaseFromDisk();
 }
