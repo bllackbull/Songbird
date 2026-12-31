@@ -1107,7 +1107,7 @@ export const MessageItem = memo(function MessageItem({
                       ? "w-[min(52vw,18rem)] md:w-[min(44vw,22rem)] md:min-w-48"
                       : "w-fit max-w-full"
                     : "w-fit max-w-full"
-                } bg-white/90 text-slate-800 rounded-bl-md dark:bg-slate-800/75 dark:text-slate-100`}
+                } bg-white text-slate-800 rounded-bl-md dark:bg-slate-800 dark:text-slate-100`}
                 onDoubleClick={() => {
                   if (!isDesktop || !onReply) return;
                   onReply(msg);
@@ -1267,7 +1267,7 @@ export const MessageItem = memo(function MessageItem({
               } ${
                 isOwn
                   ? "rounded-br-md bg-emerald-200 text-emerald-950 dark:bg-emerald-800 dark:text-white"
-                  : "bg-white/90 text-slate-800 rounded-bl-md dark:bg-slate-800/75 dark:text-slate-100"
+                  : "bg-white text-slate-800 rounded-bl-md dark:bg-slate-800 dark:text-slate-100"
               }`}
               onDoubleClick={() => {
                 if (!isDesktop || !onReply) return;
