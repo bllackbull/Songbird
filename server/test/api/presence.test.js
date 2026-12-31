@@ -58,6 +58,38 @@ describe("GET /api/presence", () => {
       .set("Cookie", "sid=tok");
     expect(res.body.status).toBe("offline");
     expect(res.body.rawStatus).toBe("invisible");
+    // Self session still sees exact lastSeen.
+    expect(res.body.lastSeen).toBe("2026-08-04 10:00:00");
+  });
+
+  test("GHSA-hq22-8w5p-vj5g: hides lastSeen and rawStatus from other users for invisible targets", async () => {
+    const bobId = "22222222-2222-4222-a222-222222222222";
+    const { app, sessionStore } = makeApp({
+      userStore: makeUserStore([
+        {
+          id: ALICE_ID,
+          username: "alice",
+          status: "invisible",
+          last_seen: "2026-08-04 10:00:00",
+        },
+        { id: bobId, username: "bob", status: "online" },
+      ]),
+      deps: {
+        isConnected: () => true,
+        getUserPresence: (username) =>
+          String(username || "").toLowerCase() === "alice"
+            ? { id: ALICE_ID, username: "alice", status: "invisible", last_seen: "2026-08-04 10:00:00" }
+            : null,
+      },
+    });
+    sessionStore.createSession(bobId, "bobtok");
+    const res = await request(app)
+      .get("/api/presence?username=alice")
+      .set("Cookie", "sid=bobtok");
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("offline");
+    expect(res.body.lastSeen).toBeNull();
+    expect(res.body.rawStatus).toBeUndefined();
   });
 
   test("404 for unknown user", async () => {

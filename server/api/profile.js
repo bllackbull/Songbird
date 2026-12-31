@@ -59,6 +59,9 @@ function registerProfileRoutes(app, deps) {
       status: effectiveStatus,
       rawStatus: storedStatus,
     };
+    // Invisible users appear offline: don't reveal the invisible status to others.
+    const publicPayload =
+      storedStatus === "invisible" ? { ...payload, rawStatus: "offline" } : payload;
     const targets = new Set();
     if (currentUsername) targets.add(currentUsername);
     if (previousUsername) targets.add(previousUsername);
@@ -73,7 +76,10 @@ function registerProfileRoutes(app, deps) {
       });
     }
     targets.forEach((targetUsername) => {
-      emitSseEvent(targetUsername, payload);
+      emitSseEvent(
+        targetUsername,
+        targetUsername === currentUsername ? payload : publicPayload,
+      );
     });
   };
 

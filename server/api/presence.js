@@ -21,11 +21,16 @@ function registerPresenceRoutes(app, deps) {
         ? "online"
         : "offline";
 
+    const rawStatus = String(user.status || "online").toLowerCase();
+    // Invisible users appear offline: exact last-seen times and the invisible
+    // status itself are only revealed to the user's own session.
+    const isSelf = String(session.username || "").toLowerCase() === String(user.username || "").toLowerCase();
+
     res.json({
       username: user.username,
       status: effectiveStatus,
-      rawStatus: String(user.status || "online").toLowerCase(),
-      lastSeen: user.last_seen || null,
+      ...(isSelf || rawStatus !== "invisible" ? { rawStatus } : {}),
+      lastSeen: isSelf || rawStatus !== "invisible" ? user.last_seen || null : null,
     });
   });
 }
