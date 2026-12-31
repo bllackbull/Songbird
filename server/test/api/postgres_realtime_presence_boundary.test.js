@@ -244,7 +244,7 @@ describe("Postgres Mode Realtime Presence & User State Layer Boundaries", () => 
         userId: ALICE_ID,
         username: "alice",
         status: "offline", // Invisible connected user effective status is offline
-        rawStatus: "invisible",
+        rawStatus: "offline", // Peers don't see rawStatus "invisible" (GHSA-hq22-8w5p-vj5g)
       });
     });
 

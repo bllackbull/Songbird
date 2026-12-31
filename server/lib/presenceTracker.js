@@ -33,14 +33,23 @@ export function createPresenceTracker({
     const user = rawUser && typeof rawUser.then === "function" ? await rawUser : rawUser;
     if (!user?.username) return;
     const storedStatus = String(user.status || "").toLowerCase();
+    const selfUsername = normalize(user.username);
+    const lastSeen =
+      user.last_seen instanceof Date ? user.last_seen.toISOString() : user.last_seen || null;
     const payload = {
       type: "presence_update",
       userId: user.id,
-      username: normalize(user.username),
+      username: selfUsername,
       status: effectiveStatus(user),
       rawStatus: storedStatus,
-      lastSeen: user.last_seen instanceof Date ? user.last_seen.toISOString() : user.last_seen || null,
+      lastSeen,
     };
+    // Invisible users appear offline: exact last-seen times and the invisible
+    // status itself are only revealed to the user's own session.
+    const publicPayload =
+      storedStatus === "invisible"
+        ? { ...payload, rawStatus: "offline", lastSeen: null }
+        : payload;
     const targets = new Set([normalize(user.username)]);
     const rawChats = listChatsForUser(user.id);
     const chats = (rawChats && typeof rawChats.then === "function" ? await rawChats : rawChats) || [];
@@ -65,7 +74,7 @@ export function createPresenceTracker({
         });
       }
     }
-    targets.forEach((targetUsername) => emitToUser(targetUsername, payload));
+    targets.forEach((targetUsername) => emitToUser(targetUsername, targetUsername === selfUsername ? payload : publicPayload));
   }
 
   async function markConnected(username, ref) {
@@ -86,8 +95,11 @@ export function createPresenceTracker({
       return;
     }
     if (!wasConnected) {
-      const lastSeenRes = updateLastSeen(user.id);
-      if (lastSeenRes && typeof lastSeenRes.then === "function") await lastSeenRes;
+      // Invisible users' connect/disconnect times stay unknown: don't tick last_seen.
+      if (String(user.status || "").toLowerCase() !== "invisible") {
+        const lastSeenRes = updateLastSeen(user.id);
+        if (lastSeenRes && typeof lastSeenRes.then === "function") await lastSeenRes;
+      }
       await broadcastStatus(key);
     }
   }
@@ -103,8 +115,10 @@ export function createPresenceTracker({
       const rawUser = getUserPresence(key);
       const user = rawUser && typeof rawUser.then === "function" ? await rawUser : rawUser;
       if (user?.id) {
-        const lastSeenRes = updateLastSeen(user.id);
-        if (lastSeenRes && typeof lastSeenRes.then === "function") await lastSeenRes;
+        if (String(user.status || "").toLowerCase() !== "invisible") {
+          const lastSeenRes = updateLastSeen(user.id);
+          if (lastSeenRes && typeof lastSeenRes.then === "function") await lastSeenRes;
+        }
         await broadcastStatus(key);
       }
     }

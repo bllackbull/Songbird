@@ -144,9 +144,30 @@ describe("presenceTracker", () => {
       expect.objectContaining({
         username: "carol",
         status: "offline",
-        rawStatus: "invisible",
+        rawStatus: "offline",
+        lastSeen: null,
       }),
     );
+  });
+
+  test("GHSA-hq22-8w5p-vj5g: invisible user's own session still gets rawStatus and lastSeen", () => {
+    const { tracker, emitToUser } = setup();
+    tracker.markConnected("carol", { ref: "sse-1" });
+    expect(emitToUser).toHaveBeenCalledWith(
+      "carol",
+      expect.objectContaining({
+        username: "carol",
+        rawStatus: "invisible",
+        lastSeen: "2026-08-04 10:00:00",
+      }),
+    );
+  });
+
+  test("GHSA-hq22-8w5p-vj5g: invisible users' connect/disconnect does not tick last_seen", () => {
+    const { tracker, updateLastSeen } = setup();
+    tracker.markConnected("carol", { ref: "sse-1" });
+    tracker.markDisconnected("carol", { ref: "sse-1" });
+    expect(updateLastSeen).not.toHaveBeenCalled();
   });
 
   test("effectiveStatus mapping", () => {
