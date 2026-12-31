@@ -56,5 +56,9 @@ export const ABOUT_CONTENT = {
       label: "TON",
       address: "UQDzQ3xbWzKQvw8X8sWU82dksBeYqTHrT9sLzhBOyaESPjVy",
     },
+    {
+      label: "BNB",
+      address: "0x63313383611BbE11f4fEc139c14ad0b70281b822",
+    }
   ],
 };
