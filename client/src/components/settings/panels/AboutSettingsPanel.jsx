@@ -49,17 +49,29 @@ function WalletRow({ label, address }) {
   );
 }
 
-function DonationLinkRow({ donationLink }) {
+function DonationLinkRow({ donationLink, theme = "nowpayments" }) {
   if (!donationLink?.href) return null;
 
+  const isGithub = theme === "github";
+  const containerClass = isGithub
+    ? "relative overflow-hidden rounded-[1.6rem] border border-pink-200/80 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(253,242,248,0.98)_56%,rgba(252,231,243,0.96))] p-4 shadow-[0_14px_34px_rgba(234,74,170,0.12)] dark:border-pink-400/25 dark:bg-[linear-gradient(135deg,#17121a,#2a1626_58%,#3d1a33)] dark:shadow-[0_18px_40px_rgba(234,74,170,0.14)]"
+    : "relative overflow-hidden rounded-[1.6rem] border border-sky-200/80 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(241,248,255,0.98)_56%,rgba(230,243,255,0.96))] p-4 shadow-[0_14px_34px_rgba(100,172,255,0.12)] dark:border-sky-400/25 dark:bg-[linear-gradient(135deg,#0f1419,#17212c_58%,#213449)] dark:shadow-[0_18px_40px_rgba(100,172,255,0.14)]";
+  const glowClass = isGithub
+    ? "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(234,74,170,0.2),transparent_32%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.72),transparent_28%)] dark:bg-[radial-gradient(circle_at_top_right,rgba(234,74,170,0.3),transparent_30%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.05),transparent_28%)]"
+    : "pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(100,172,255,0.2),transparent_32%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.72),transparent_28%)] dark:bg-[radial-gradient(circle_at_top_right,rgba(100,172,255,0.3),transparent_30%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.05),transparent_28%)]";
+  const eyebrowClass = isGithub
+    ? "text-[11px] font-bold uppercase tracking-[0.24em] text-[#EA4AAA]"
+    : "text-[11px] font-bold uppercase tracking-[0.24em] text-[#64ACFF]";
+  const buttonClass = isGithub
+    ? "inline-flex shrink-0 items-center gap-2 rounded-full border border-pink-300 bg-[#EA4AAA] px-4 py-2.5 text-sm font-bold text-white shadow-[0_0_14px_rgba(234,74,170,0.24)] transition hover:border-pink-200 hover:bg-[#F06AB8] hover:shadow-[0_0_14px_rgba(234,74,170,0.32)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-pink-300/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13171c] dark:border-pink-300/60 dark:bg-[#EA4AAA] dark:hover:bg-[#F06AB8]"
+    : "inline-flex shrink-0 items-center gap-2 rounded-full border border-sky-300 bg-[#64ACFF] px-4 py-2.5 text-sm font-bold text-white shadow-[0_0_14px_rgba(100,172,255,0.24)] transition hover:border-sky-200 hover:bg-[#7AB8FF] hover:shadow-[0_0_14px_rgba(100,172,255,0.32)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sky-300/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13171c] dark:border-sky-300/60 dark:bg-[#64ACFF] dark:hover:bg-[#7AB8FF]";
+
   return (
-    <div className="relative overflow-hidden rounded-[1.6rem] border border-sky-200/80 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(241,248,255,0.98)_56%,rgba(230,243,255,0.96))] p-4 shadow-[0_14px_34px_rgba(100,172,255,0.12)] dark:border-sky-400/25 dark:bg-[linear-gradient(135deg,#0f1419,#17212c_58%,#213449)] dark:shadow-[0_18px_40px_rgba(100,172,255,0.14)]">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(100,172,255,0.2),transparent_32%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.72),transparent_28%)] dark:bg-[radial-gradient(circle_at_top_right,rgba(100,172,255,0.3),transparent_30%),radial-gradient(circle_at_bottom_left,rgba(255,255,255,0.05),transparent_28%)]" />
+    <div className={containerClass}>
+      <div className={glowClass} />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#64ACFF]">
-            {donationLink.eyebrow}
-          </p>
+          <p className={eyebrowClass}>{donationLink.eyebrow}</p>
           <p className="mt-2 text-base font-bold leading-6 text-slate-900 dark:text-white">
             {donationLink.title}
           </p>
@@ -71,7 +83,7 @@ function DonationLinkRow({ donationLink }) {
           href={donationLink.href}
           target="_blank"
           rel="noreferrer noopener"
-          className="inline-flex shrink-0 items-center gap-2 rounded-full border border-sky-300 bg-[#64ACFF] px-4 py-2.5 text-sm font-bold text-white shadow-[0_0_14px_rgba(100,172,255,0.24)] transition hover:border-sky-200 hover:bg-[#7AB8FF] hover:shadow-[0_0_14px_rgba(100,172,255,0.32)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sky-300/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#13171c] dark:border-sky-300/60 dark:bg-[#64ACFF] dark:hover:bg-[#7AB8FF]"
+          className={buttonClass}
           aria-label={donationLink.buttonLabel}
         >
           <Heart size={15} className="icon-anim-pop fill-current" />
@@ -121,6 +133,7 @@ export function AboutSettingsPanel({
             {ABOUT_CONTENT.supportIntro}
           </p>
           <div className="mt-3 space-y-2.5">
+            <DonationLinkRow donationLink={ABOUT_CONTENT.sponsorLink} theme="github" />
             <DonationLinkRow donationLink={ABOUT_CONTENT.donationLink} />
             {ABOUT_CONTENT.wallets.map((wallet) => (
               <WalletRow
@@ -167,7 +180,8 @@ export function AboutSettingsPanel({
           </p>
           <p className="mt-1 text-center text-[11px] text-slate-500 dark:text-slate-400">
             All rights reserved. Songbird is a free and open-source project,
-            licensed under the MIT License.
+            <br />
+            Licensed under the MIT License.
           </p>
           <p className="mt-1 text-center text-[11px] text-slate-500 dark:text-slate-400">
             For Freedom ❤️

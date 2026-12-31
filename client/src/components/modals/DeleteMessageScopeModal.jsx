@@ -17,6 +17,7 @@ export default function DeleteMessageScopeModal({
   onClose,
   onConfirm,
   allowDeleteForEveryone = true,
+  forceDeleteForEveryone = false,
   isOffline = false,
   sseConnected = true,
 }) {
@@ -30,10 +31,11 @@ export default function DeleteMessageScopeModal({
     readDeleteForEveryonePreference,
   );
   const [submitting, setSubmitting] = useState(false);
-  const effectiveDeleteForEveryone = offline ? false : deleteForEveryone;
+  const effectiveDeleteForEveryone =
+    !offline && (forceDeleteForEveryone || deleteForEveryone);
 
   const handleDeleteForEveryoneChange = (nextValue) => {
-    if (offline) return;
+    if (offline || forceDeleteForEveryone) return;
     setDeleteForEveryone(nextValue);
     if (typeof window === "undefined") return;
     window.localStorage.setItem(
@@ -70,9 +72,11 @@ export default function DeleteMessageScopeModal({
           Delete message
         </h3>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {allowDeleteForEveryone
-            ? "Delete this message now. You can also choose to remove it for everyone in this chat."
-            : "Delete this message now. This action removes it from this chat view."}
+          {forceDeleteForEveryone
+            ? "Delete this message now. This removes it for everyone in this chat."
+            : allowDeleteForEveryone
+              ? "Delete this message now. You can also choose to remove it for everyone in this chat."
+              : "Delete this message now. This action removes it from this chat view."}
         </p>
         {allowDeleteForEveryone ? (
           <button
@@ -80,7 +84,7 @@ export default function DeleteMessageScopeModal({
             onClick={() => handleDeleteForEveryoneChange(!effectiveDeleteForEveryone)}
             role="switch"
             aria-checked={effectiveDeleteForEveryone}
-            disabled={submitting || offline}
+            disabled={submitting || offline || forceDeleteForEveryone}
             className="mt-4 flex w-full items-center justify-between rounded-2xl border border-emerald-200/70 bg-white/90 px-4 py-3 text-left text-sm font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:shadow-[0_0_18px_rgba(16,185,129,0.18)] disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-emerald-200 dark:hover:bg-emerald-500/10"
           >
             <span>Delete for everyone</span>

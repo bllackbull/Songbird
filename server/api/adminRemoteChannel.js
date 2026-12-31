@@ -2,6 +2,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { Logger, TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { getTelegramClientConnectionOptions } from "../lib/remoteChannels.js";
+import { resolveProxyUrl } from "../lib/outboundProxy.js";
 import {
   clearTelegramSession,
   resolveTelegramSecrets,
@@ -109,9 +110,7 @@ function registerAdminRemoteChannelRoutes(app, deps) {
   };
 
   const buildClient = (apiId, apiHash) => {
-    const proxyUrl = String(
-      getSetting("REMOTE_CHANNEL_TELEGRAM_PROXY_URL") || "",
-    ).trim();
+    const proxyUrl = resolveProxyUrl("telegram", undefined, getSetting) || "";
     const connectionOptions = getTelegramClientConnectionOptions(
       proxyUrl,
       () => {},
@@ -172,9 +171,7 @@ function registerAdminRemoteChannelRoutes(app, deps) {
       hasApiCredentials: Boolean(creds.apiId && creds.apiHash),
       hasSession: Boolean(creds.sessionString),
       telegramConnected: Boolean(health?.telegramConnected),
-      proxyConfigured: Boolean(
-        String(getSetting("REMOTE_CHANNEL_TELEGRAM_PROXY_URL") || "").trim(),
-      ),
+      proxyConfigured: Boolean(resolveProxyUrl("telegram", undefined, getSetting)),
       managedByEnv,
     });
   });

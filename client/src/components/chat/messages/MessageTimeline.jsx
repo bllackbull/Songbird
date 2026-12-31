@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Lock } from "../../../icons/lucide.js";
 import { OfflineHistoryBanner } from "./MessageList.jsx";
 
 const BOTTOM_STRETCH_MAX_PX = 84;
@@ -24,6 +25,7 @@ export function MessageTimeline({
   handleScrollIntent,
   chatScrollStyle,
   timelineBottomSpacerPx,
+  isSecretChat = false,
 }) {
   const scrollContainerRef = useRef(null);
   const [bottomStretchPx, setBottomStretchPx] = useState(0);
@@ -390,7 +392,14 @@ export function MessageTimeline({
       style={chatScrollStyle}
     >
       <div className="rounded-full border border-emerald-200 bg-white/80 px-4 py-2 text-sm font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-200">
-        Say something to start
+        {isSecretChat ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Lock size={14} className="shrink-0" />
+            End to End Encrypted
+          </span>
+        ) : (
+          "Say something to start"
+        )}
       </div>
     </div>
   );

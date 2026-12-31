@@ -41,7 +41,8 @@ import { USERNAME_REGEX } from "./lib/validation.js";
 import { USER_COLORS, setUserColor } from "./settings/colors.js";
 import { readDbConfig, parseEnv } from "./settings/env.js";
 import { createPostgresMaintenance } from "./lib/postgresMaintenance.js";
-import { dbKnex } from "./db/knex.js";
+import { dbKnex, setDatabaseProxyResolver } from "./db/knex.js";
+import { SECRET_CHAT_TYPE } from "./lib/chatTypes.js";
 import {
   addAllEligibleChatMembers,
   addChatMember,
@@ -59,6 +60,9 @@ import {
   createMessageFiles,
   createMessage,
   createOrReuseMessage,
+  createSecretChat,
+  acceptSecretChat,
+  discardSecretChat,
   updateCallMessageBody,
   editMessage,
   createSession,
@@ -81,6 +85,7 @@ import {
   getMessageReadByUser,
   getMessages,
   getFirstUnreadMessage,
+  getSecretChatHandshake,
   recordMessageReads,
   recordPendingPresignedUpload,
   isPendingUploadOwner,
@@ -183,6 +188,7 @@ import {
   validateSetting,
   SETTING_DEFS,
 } from "./lib/appSettings.js";
+import { resolveProxyUrl } from "./lib/outboundProxy.js";
 
 process.title = "songbird-server";
 
@@ -194,6 +200,9 @@ dotenv.config({ path: path.join(serverDir, ".env"), override: true, quiet: true 
 
 // Load runtime settings from DB (env vars remain as fallback defaults).
 // Must run after dotenv and after the DB module (which runs migrations).
+// The pg relay resolves the database proxy per connection; register the
+// resolver before settings load so even the app_settings read can tunnel.
+setDatabaseProxyResolver((targetUrl) => resolveProxyUrl("database", targetUrl));
 await loadSettings(dbGetAllSettings);
 
 // One-time import of the legacy file audit log (logs/admin.log) into the
@@ -380,12 +389,8 @@ const REMOTE_CHANNEL_SECRETS = await resolveTelegramSecrets({ dbGetSetting });
 const REMOTE_CHANNEL_TELEGRAM_API_ID = REMOTE_CHANNEL_SECRETS.apiId;
 const REMOTE_CHANNEL_TELEGRAM_API_HASH = REMOTE_CHANNEL_SECRETS.apiHash;
 const REMOTE_CHANNEL_TELEGRAM_SESSION_STRING = REMOTE_CHANNEL_SECRETS.sessionString;
-const REMOTE_CHANNEL_PROXY_URL = String(
-  getSetting("REMOTE_CHANNEL_TELEGRAM_PROXY_URL") || "",
-).trim();
-const REMOTE_CHANNEL_SONGBIRD_PROXY_URL = String(
-  getSetting("REMOTE_CHANNEL_SONGBIRD_PROXY_URL") || "",
-).trim();
+const REMOTE_CHANNEL_PROXY_URL = resolveProxyUrl("telegram") || "";
+const REMOTE_CHANNEL_SONGBIRD_PROXY_URL = resolveProxyUrl("songbirdRemote") || "";
 const REMOTE_CHANNEL_TELEGRAM_CONFIGURED = Boolean(
   REMOTE_CHANNEL_TELEGRAM_API_ID &&
     REMOTE_CHANNEL_TELEGRAM_API_HASH &&
@@ -430,7 +435,8 @@ const storageProvider = createStorageProvider({
   // Admin-panel DB values win when the env var is absent (getSetting resolves
   // env → DB → default). Restart required — S3 client is constructed once.
   STORAGE_EXPIRES_IN: getSetting("STORAGE_EXPIRES_IN"),
-  STORAGE_PROXY_URL: getSetting("STORAGE_PROXY_URL") || process.env.STORAGE_PROXY_URL,
+  STORAGE_PROXY_URL: resolveProxyUrl("storage", process.env.STORAGE_ENDPOINT),
+  proxyUrl: resolveProxyUrl("storage", process.env.STORAGE_ENDPOINT),
 });
 
 // Self-configure bucket CORS for browser presigned uploads (remote driver
@@ -599,7 +605,7 @@ const pushService = createPushService({
   deletePushSubscription,
   getTotalUnreadCount,
   vapid,
-  proxyUrl: getSetting("PUSH_PROXY_URL"),
+  proxyUrl: resolveProxyUrl("push"),
 });
 const { PUSH_ENABLED, VAPID_PUBLIC_KEY, sendPushNotificationToUsers } = pushService;
 
@@ -725,9 +731,11 @@ async function backfillStorageEncryption() {
   async function encryptMessageBatch(offset) {
     const rawBatch = adminGetAll(
       dbKnex("chat_messages")
-        .select("id", "body")
-        .whereNotNull("body")
-        .where("body", "!=", "")
+        .select("chat_messages.id", "chat_messages.body")
+        .join("chats as c", "c.id", "chat_messages.chat_id")
+        .whereNotNull("chat_messages.body")
+        .where("chat_messages.body", "!=", "")
+        .whereNot("c.type", SECRET_CHAT_TYPE)
         .limit(BATCH_SIZE)
         .offset(offset),
     );
@@ -881,6 +889,9 @@ const apiDeps = {
   createChat,
   createMessage,
   createOrReuseMessage,
+  createSecretChat,
+  acceptSecretChat,
+  discardSecretChat,
   createMessageFiles,
   editMessage,
   createSession: createSessionCombined,
@@ -923,6 +934,7 @@ const apiDeps = {
   getMessageReadByUser,
   getMessages,
   getFirstUnreadMessage,
+  getSecretChatHandshake,
   getOnlineCount: () => presenceTracker.getOnlineCount(),
   getRemoteChannelProviderState,
   getRemoteChannelQueueSummary,
@@ -945,6 +957,7 @@ const apiDeps = {
   isGroupMemberRemoved,
   isVideoFileProcessing,
   listPushSubscriptionsByUserIds,
+  PUSH_ENABLED,
   listChatMembers,
   addAllEligibleChatMembers,
   listChatMembersForChats,

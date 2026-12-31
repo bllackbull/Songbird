@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useRef } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, Megaphone, Users } from "../../icons/lucide.js";
 import { copyTextToClipboard } from "../../utils/clipboard.js";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
@@ -10,6 +11,7 @@ export default function GroupInviteLinkModal({ open, inviteLink, onClose, type =
   useFocusTrap(dialogRef, open);
 
   if (!open) return null;
+  if (typeof document === "undefined") return null;
 
   const isChannel = type === "channel";
   const Icon = isChannel ? Megaphone : Users;
@@ -23,7 +25,7 @@ export default function GroupInviteLinkModal({ open, inviteLink, onClose, type =
     setTimeout(() => setCopied(false), 1500);
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-6">
       <div
         ref={dialogRef}
@@ -60,6 +62,7 @@ export default function GroupInviteLinkModal({ open, inviteLink, onClose, type =
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -17,6 +17,7 @@ import {
 } from "../../../icons/lucide.js";
 import { SongbirdIcon, TelegramIcon } from "../../../icons/BrandIcons.jsx";
 import { hasPersian } from "../../../utils/fontUtils.js";
+import { isSecretChatEnvelopeBody } from "../../../utils/secretChatMessages.js";
 import { getAvatarInitials } from "../../../utils/avatarInitials.js";
 import { formatCompactCount, formatDayLabel } from "../../../utils/chatFormat.js";
 import ContextMenuSurface from "../../context-menu/ContextMenuSurface.jsx";
@@ -31,6 +32,7 @@ import {
   FILE_SUMMARY_PATTERN,
   getCallLogLabel,
   parseCallLogBody,
+  formatCallDuration,
 } from "../../../utils/messageContent.js";
 import { resolveMention, getCachedMention } from "../../../utils/mentions.js";
 import { summarizeFiles } from "../../../utils/messagePreview.js";
@@ -156,6 +158,7 @@ export const MessageItem = memo(function MessageItem({
   isGroupChat = false,
   isChannelChat = false,
   isSavedChat = false,
+  isSecretChat = false,
   chatId = null,
   chatName = "",
   chatColor = null,
@@ -623,7 +626,9 @@ export const MessageItem = memo(function MessageItem({
       replyBodyText,
     );
   const normalizedReplyPreview =
-    replyCallLog
+    isSecretChat && isSecretChatEnvelopeBody(replyTarget?.body)
+      ? "Encrypted message"
+      : replyCallLog
       ? replyCallLogLabel
       : replyTarget?.icon === "voice"
       ? /^Sent (a voice message|\d+ voice messages)$/i.test(replyBodyText)
@@ -1102,7 +1107,7 @@ export const MessageItem = memo(function MessageItem({
                       ? "w-[min(52vw,18rem)] md:w-[min(44vw,22rem)] md:min-w-48"
                       : "w-fit max-w-full"
                     : "w-fit max-w-full"
-                } bg-white/90 text-slate-800 rounded-bl-md dark:bg-slate-800/75 dark:text-slate-100`}
+                } bg-white text-slate-800 rounded-bl-md dark:bg-slate-800 dark:text-slate-100`}
                 onDoubleClick={() => {
                   if (!isDesktop || !onReply) return;
                   onReply(msg);
@@ -1262,7 +1267,7 @@ export const MessageItem = memo(function MessageItem({
               } ${
                 isOwn
                   ? "rounded-br-md bg-emerald-200 text-emerald-950 dark:bg-emerald-800 dark:text-white"
-                  : "bg-white/90 text-slate-800 rounded-bl-md dark:bg-slate-800/75 dark:text-slate-100"
+                  : "bg-white text-slate-800 rounded-bl-md dark:bg-slate-800 dark:text-slate-100"
               }`}
               onDoubleClick={() => {
                 if (!isDesktop || !onReply) return;
@@ -1399,13 +1404,20 @@ export const MessageItem = memo(function MessageItem({
                       <Phone size={16} />
                     )}
                   </span>
-                  <span
-                    className={`min-w-0 flex-1 truncate text-sm font-semibold ${
-                      hasPersian(callLogLabel) ? "font-fa" : ""
-                    }`}
-                    dir="auto"
-                  >
-                    {callLogLabel}
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate text-sm font-semibold ${
+                        hasPersian(callLogLabel) ? "font-fa" : ""
+                      }`}
+                      dir="auto"
+                    >
+                      {callLogLabel}
+                    </span>
+                    {callLog.duration != null ? (
+                      <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                        {formatCallDuration(callLog.duration)}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               ) : !shouldHideGeneratedFileBody ? (

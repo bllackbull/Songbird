@@ -50,14 +50,17 @@ export class RemoteStorageProvider extends StorageProvider {
         ? String(forcePathStyleVal) === "true" || forcePathStyleVal === true
         : true;
 
+    // An explicitly passed proxyUrl (even null = "direct" mode) is
+    // authoritative; env fallbacks only apply when it was not provided.
     const proxyUrl =
-      config.proxyUrl ||
-      config.STORAGE_PROXY_URL ||
-      process.env.STORAGE_PROXY_URL ||
-      process.env.HTTPS_PROXY ||
-      process.env.ALL_PROXY ||
-      process.env.HTTP_PROXY ||
-      null;
+      config.proxyUrl !== undefined
+        ? config.proxyUrl
+        : config.STORAGE_PROXY_URL ||
+          process.env.STORAGE_PROXY_URL ||
+          process.env.HTTPS_PROXY ||
+          process.env.ALL_PROXY ||
+          process.env.HTTP_PROXY ||
+          null;
 
     this.proxyUrl = proxyUrl;
     this.proxyAgent = null;

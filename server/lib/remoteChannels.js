@@ -1,10 +1,11 @@
+import { createHmac } from "node:crypto";
 import dns from "node:dns";
 import net from "node:net";
 import tls from "node:tls";
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
-import { ProxyAgent } from "undici";
 import { getSetting } from "./appSettings.js";
+import { resolveProxyUrl, getFetchDispatcher } from "./outboundProxy.js";
 
 import { isValidUuid } from "./uuidUtils.js";
 import { markEncryptedFileRecord } from "./storageEncryption.js";
@@ -12,33 +13,19 @@ import { markEncryptedFileRecord } from "./storageEncryption.js";
 // ─── Songbird outbound proxy ──────────────────────────────────────────────────
 // Applied per-fetch-call (no persistent connection to bake it into), so this
 // reads the live setting on every call instead of a value captured at startup.
-
-let cachedProxyUrl = "";
-let cachedDispatcher;
-
-function getSongbirdProxyDispatcher() {
-  const proxyUrl = String(getSetting("REMOTE_CHANNEL_SONGBIRD_PROXY_URL") || "").trim();
-  if (!proxyUrl) return undefined;
-  if (proxyUrl !== cachedProxyUrl) {
-    cachedProxyUrl = proxyUrl;
-    try {
-      cachedDispatcher = new ProxyAgent(proxyUrl);
-    } catch {
-      cachedDispatcher = undefined;
-    }
-  }
-  return cachedDispatcher;
-}
+// Resolution (custom/inherit/direct + bypass) lives in outboundProxy.js.
 
 async function songbirdFetch(url, options = {}) {
   // SSRF guard: validate the resolved address at every hop, not just the
   // hostname text. fetch() follows redirects by default, so drive them manually.
   // codeql[js/ssrf] - assertPublicUrl() validates resolved DNS and each redirect;
   //                   allowlist not applicable for open server federation.
-  const dispatcher = getSongbirdProxyDispatcher();
-  const baseOptions = dispatcher ? { ...options, dispatcher } : options;
   let currentUrl = String(url);
   for (let hop = 0; hop <= 5; hop += 1) {
+    const dispatcher = getFetchDispatcher(
+      resolveProxyUrl("songbirdRemote", currentUrl, getSetting),
+    );
+    const baseOptions = dispatcher ? { ...options, dispatcher } : options;
     await assertPublicUrl(currentUrl);
     const res = await fetch(currentUrl, { ...baseOptions, redirect: "manual" });
     if (res.status < 300 || res.status > 399) return res;
@@ -535,6 +522,808 @@ class PromisedHttpProxySockets {
   }
 }
 
+// ─── Telegram WEB proxy ─────────────────────────────────────────────────────
+// MTProto bytes (already transformed by GramJS) are multiplexed as shared
+// frames over one HTTPS/WebSocket carrier session to a hosted relay, which
+// forwards each logical stream to a stock MTProxy. See PROTOCOL.md in
+// telegramdesktop/tproxy-server. Unlike Telegram Desktop no WebView is
+// needed: Node speaks the carrier directly.
+
+const WEB_FRAME = {
+  OPEN: 0x01,
+  DATA: 0x02,
+  CLOSE: 0x03,
+  WINDOW: 0x04,
+  PING: 0x05,
+  PONG: 0x06,
+  HELLO: 0x10,
+  WELCOME: 0x11,
+  BYE: 0x1f,
+};
+const WEB_MAX_FRAME = 1024 * 1024;
+const WEB_DATA_CHUNK = 64 * 1024;
+const WEB_BATCH_BYTES = 2 * 1024 * 1024;
+const WEB_BATCH_FRAMES = 4096;
+const WEB_WINDOW_BYTES = 4 * 1024 * 1024;
+const WEB_STREAM_UPLINK_LIMIT = 8 * 1024 * 1024;
+const WEB_CLOSED_ID_LIMIT = 4096;
+
+function encodeWebProxyFrame(type, streamId, payload = Buffer.alloc(0)) {
+  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+  if (body.length > WEB_MAX_FRAME) throw new Error("WEB proxy frame too large.");
+  const frame = Buffer.alloc(8 + body.length);
+  frame.writeUInt8(type, 0);
+  frame.writeUIntBE(streamId, 1, 3);
+  frame.writeUInt32BE(body.length, 4);
+  body.copy(frame, 8);
+  return frame;
+}
+
+function parseWebProxyFrames(buffer) {
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  if (!buf.length) throw new Error("Empty WEB proxy frame batch.");
+  const frames = [];
+  let offset = 0;
+  while (offset < buf.length) {
+    if (buf.length - offset < 8 || frames.length >= WEB_BATCH_FRAMES) {
+      throw new Error("Invalid WEB proxy frame batch.");
+    }
+    const type = buf.readUInt8(offset);
+    const streamId = buf.readUIntBE(offset + 1, 3);
+    const size = buf.readUInt32BE(offset + 4);
+    const end = offset + 8 + size;
+    if (size > WEB_MAX_FRAME || end > buf.length || (type === WEB_FRAME.DATA && !size)) {
+      throw new Error("Invalid WEB proxy frame.");
+    }
+    frames.push({ type, streamId, payload: Buffer.from(buf.subarray(offset + 8, end)) });
+    offset = end;
+  }
+  return frames;
+}
+
+// Returns { bytes } for a plain or dd-padded secret, { ee: true } for a
+// TLS-emulation secret, or null for anything else. Accepts hex and
+// base64url spellings, plus the 0x70 marker prefix used by webproxy links
+// that carry a base path.
+function decodeWebProxySecret(raw) {
+  let value = String(raw || "").trim();
+  while (value.endsWith("=")) value = value.slice(0, -1);
+  if (!value) return null;
+  let bytes = null;
+  if (/^[0-9a-fA-F]+$/.test(value) && value.length % 2 === 0 && value.length >= 32) {
+    bytes = Buffer.from(value, "hex");
+  } else if (/^[A-Za-z0-9_-]+$/.test(value) && value.length >= 22 && value.length % 4 !== 1) {
+    const decoded = Buffer.from(value, "base64url");
+    if (decoded.toString("base64url") === value) bytes = decoded;
+  }
+  if (!bytes) return null;
+  if (bytes.length === 17 && bytes[0] === 0x70) bytes = bytes.subarray(1);
+  if (bytes.length >= 21 && bytes[0] === 0xee && bytes[1] === 0xee) return { ee: true };
+  const valid =
+    bytes.length === 16 || (bytes.length === 17 && bytes[0] === 0xdd);
+  return valid ? { bytes: Buffer.from(bytes) } : null;
+}
+
+function deriveWebProxyBridgeCapability(host, basePath, secretBytes) {
+  const context = basePath
+    ? `tdesktop-web-proxy-bridge-v2\n${host}\n${basePath}`
+    : `tdesktop-web-proxy-bridge-v1\n${host}`;
+  return createHmac("sha256", secretBytes).update(context, "utf8").digest("base64url");
+}
+
+function sleepWeb(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+}
+
+function webRetryAfterMs(response) {
+  const header = response.headers?.get?.("Retry-After");
+  if (!header) return 0;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 30000);
+  const when = Date.parse(header);
+  return Number.isFinite(when) ? Math.min(Math.max(when - Date.now(), 0), 30000) : 0;
+}
+
+const webProxyTransports = new Map();
+
+function webProxyTransportKey(proxy) {
+  return `${proxy.host}\n${proxy.basePath || ""}\n${proxy.secret}`;
+}
+
+function getWebProxyTransport(proxy) {
+  const key = webProxyTransportKey(proxy);
+  let transport = webProxyTransports.get(key);
+  if (!transport) {
+    transport = new WebProxyTransport(proxy);
+    webProxyTransports.set(key, transport);
+  }
+  return transport;
+}
+
+class WebProxyTransport {
+  constructor(proxy) {
+    this.proxy = proxy;
+    this.relayBase = `https://${proxy.host}${proxy.basePath ? `/${proxy.basePath}/` : "/"}`;
+    this.bootstrap = deriveWebProxyBridgeCapability(
+      proxy.host,
+      proxy.basePath || "",
+      proxy.secretBytes,
+    );
+    this.sessionToken = "";
+    this.carrierMode = "";
+    this.sessionPromise = null;
+    this.failed = false;
+    this.closed = false;
+    this.streams = new Map();
+    this.nextStreamId = 1;
+    this.closedIds = new Set();
+    this.upPending = [];
+    this.upSequence = 1;
+    this.upRunning = false;
+    this.downCursor = "0";
+    this.pollController = null;
+    this.webSocket = null;
+    this.lanes = new Map();
+  }
+
+  async carrierRequest(path, { method = "GET", token = "", body = null, headers = {}, signal = null, retry = true } = {}) {
+    let delay = 250;
+    let attempts = 0;
+    const deadline = Date.now() + 90000;
+    for (;;) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 90000);
+      timer.unref?.();
+      const onAbort = () => controller.abort();
+      signal?.addEventListener?.("abort", onAbort, { once: true });
+      try {
+        const response = await fetch(`${this.relayBase}${path}`, {
+          method,
+          body,
+          signal: controller.signal,
+          redirect: "error",
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(body ? { "Content-Type": "application/octet-stream" } : {}),
+            ...headers,
+          },
+        });
+        if (response.status !== 503 || !retry) return response;
+        await response.arrayBuffer().catch(() => {});
+        if (Date.now() >= deadline) throw new Error("WEB proxy carrier retry limit reached.");
+        await sleepWeb(webRetryAfterMs(response) || delay);
+        continue;
+      } catch (error) {
+        if (!retry || this.closed || signal?.aborted) throw error;
+        attempts += 1;
+        if (attempts >= 9) throw new Error("WEB proxy carrier retry limit reached.");
+        await sleepWeb(delay + Math.floor(Math.random() * Math.max(1, delay / 4)));
+        delay = Math.min(delay * 2, 5000);
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener?.("abort", onAbort);
+      }
+    }
+  }
+
+  ensureSession() {
+    if (this.sessionToken) return Promise.resolve();
+    if (!this.sessionPromise) {
+      this.sessionPromise = this.createSession().finally(() => {
+        this.sessionPromise = null;
+      });
+    }
+    return this.sessionPromise;
+  }
+
+  async createSession() {
+    const hello = encodeWebProxyFrame(WEB_FRAME.HELLO, 0, Buffer.from([1]));
+    const response = await this.carrierRequest("api/v1/session", {
+      method: "POST",
+      token: this.bootstrap,
+      body: hello,
+    });
+    if (response.status !== 200) {
+      throw new Error(`WEB proxy session creation rejected (${response.status}).`);
+    }
+    const token = response.headers.get("X-Session-Token") || "";
+    if (!token) throw new Error("WEB proxy session token missing.");
+    const welcome = parseWebProxyFrames(Buffer.from(await response.arrayBuffer()));
+    if (
+      welcome.length !== 1 ||
+      welcome[0].type !== WEB_FRAME.WELCOME ||
+      welcome[0].streamId !== 0 ||
+      welcome[0].payload.length !== 0
+    ) {
+      throw new Error("WEB proxy session creation rejected (bad WELCOME).");
+    }
+    this.sessionToken = token;
+    this.carrierMode = response.headers.get("X-Carrier-Mode") || "https";
+    this.downCursor = response.headers.get("X-Down-Cursor") || "0";
+    try {
+      if (this.carrierMode === "https") {
+        this.poll().catch(() => this.fail());
+      } else if (this.carrierMode === "https-lanes") {
+        this.pollLane(this.ensureLane(0));
+      } else if (this.carrierMode === "websocket") {
+        await this.openWebSocket();
+      } else if (this.carrierMode === "websocket-lanes") {
+        // Lanes open on demand per stream.
+      } else {
+        throw new Error(`WEB proxy carrier mode unsupported: ${this.carrierMode}`);
+      }
+    } catch (error) {
+      await this.teardownSession().catch(() => {});
+      throw error;
+    }
+    if (this.closed) this.teardownSession().catch(() => {});
+  }
+
+  url(path) {
+    return `${this.relayBase.replace(/^https:/, "wss:")}${path}`;
+  }
+
+  async openWebSocket() {
+    const socket = new WebSocket(this.url("api/v1/ws"), `tproxy-v1.${this.sessionToken}`);
+    socket.binaryType = "arraybuffer";
+    this.webSocket = socket;
+    socket.onmessage = (event) => {
+      try {
+        if (!(event.data instanceof ArrayBuffer) || !event.data.byteLength) throw new Error("bad message");
+        this.handleFrames(Buffer.from(event.data));
+      } catch {
+        this.fail();
+      }
+    };
+    socket.onclose = () => {
+      if (!this.closed) this.fail();
+    };
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve;
+      socket.onerror = () => reject(new Error("WEB proxy WebSocket failed."));
+    });
+    this.flushWebSocket();
+  }
+
+  ensureLane(id) {
+    let lane = this.lanes.get(id);
+    if (!lane) {
+      lane = {
+        id,
+        sequence: 1,
+        cursor: "0",
+        pending: [],
+        running: false,
+        polling: false,
+        controller: null,
+        socket: null,
+        opened: false,
+        localClosed: false,
+        finished: false,
+      };
+      this.lanes.set(id, lane);
+    }
+    return lane;
+  }
+
+  rememberClosed(id) {
+    if (!id || this.closedIds.has(id)) return;
+    if (this.closedIds.size >= WEB_CLOSED_ID_LIMIT) {
+      this.closedIds.delete(this.closedIds.values().next().value);
+    }
+    this.closedIds.add(id);
+  }
+
+  // Route one encoded frame to the active carrier.
+  sendFrameBuffer(frame) {
+    if (!this.sessionToken || this.closed) return;
+    const streamId = frame.readUIntBE(1, 3);
+    if (this.carrierMode === "https") {
+      this.upPending.push(frame);
+      this.runUp();
+    } else if (this.carrierMode === "websocket") {
+      this.upPending.push(frame);
+      this.flushWebSocket();
+    } else if (this.carrierMode === "https-lanes") {
+      const lane = this.ensureLane(streamId);
+      lane.pending.push(frame);
+      this.runLaneUp(lane);
+    } else if (this.carrierMode === "websocket-lanes") {
+      this.queueWebSocketLane(frame);
+    }
+  }
+
+  sendFrame(type, streamId, payload) {
+    this.sendFrameBuffer(encodeWebProxyFrame(type, streamId, payload));
+  }
+
+  joinPending(pending) {
+    let bytes = 0;
+    let count = 0;
+    while (count < pending.length) {
+      if (count > 0 && (bytes + pending[count].length > WEB_BATCH_BYTES || count >= WEB_BATCH_FRAMES)) break;
+      bytes += pending[count].length;
+      count += 1;
+    }
+    return Buffer.concat(pending.splice(0, count));
+  }
+
+  async runUp() {
+    if (this.upRunning) return;
+    this.upRunning = true;
+    try {
+      while (!this.closed && this.sessionToken && this.upPending.length) {
+        const body = this.joinPending(this.upPending);
+        const sequence = String(this.upSequence);
+        const response = await this.carrierRequest("api/v1/up", {
+          method: "POST",
+          token: this.sessionToken,
+          body,
+          headers: { "X-Up-Seq": sequence },
+        });
+        if (response.status !== 204 || response.headers.get("X-Up-Ack") !== sequence) {
+          throw new Error("WEB proxy uplink rejected.");
+        }
+        this.upSequence += 1;
+      }
+    } catch {
+      this.fail();
+    } finally {
+      this.upRunning = false;
+      if (!this.closed && this.sessionToken && this.upPending.length) this.runUp();
+    }
+  }
+
+  flushWebSocket() {
+    const socket = this.webSocket;
+    if (!socket || socket.readyState !== WebSocket.OPEN || !this.upPending.length) return;
+    try {
+      socket.send(this.joinPending(this.upPending));
+    } catch {
+      this.fail();
+    }
+  }
+
+  async poll() {
+    while (!this.closed && this.sessionToken) {
+      try {
+        this.pollController = new AbortController();
+        const response = await this.carrierRequest("api/v1/down", {
+          method: "POST",
+          token: this.sessionToken,
+          headers: { "X-Down-Cursor": this.downCursor },
+          signal: this.pollController.signal,
+        });
+        if (response.status === 204) continue;
+        if (response.status !== 200) throw new Error("WEB proxy downlink rejected.");
+        const next = response.headers.get("X-Down-Cursor") || "";
+        const data = Buffer.from(await response.arrayBuffer());
+        if (!next || !data.length) throw new Error("Invalid WEB proxy downlink response.");
+        this.handleFrames(data);
+        this.downCursor = next;
+      } catch {
+        if (!this.closed) this.fail();
+        return;
+      }
+    }
+  }
+
+  async runLaneUp(lane) {
+    if (lane.running) return;
+    lane.running = true;
+    try {
+      while (!this.closed && this.sessionToken && lane.pending.length && !lane.finished) {
+        const body = this.joinPending(lane.pending);
+        const sequence = String(lane.sequence);
+        const response = await this.carrierRequest("api/v1/up", {
+          method: "POST",
+          token: this.sessionToken,
+          body,
+          headers: { "X-Up-Seq": sequence, "X-Lane-ID": String(lane.id) },
+        });
+        if (response.status !== 204 || response.headers.get("X-Up-Ack") !== sequence) {
+          throw new Error("WEB proxy lane uplink rejected.");
+        }
+        lane.sequence += 1;
+        if (!lane.polling) this.pollLane(lane);
+      }
+    } catch {
+      this.fail();
+    } finally {
+      lane.running = false;
+      if (!this.closed && this.sessionToken && lane.pending.length && !lane.finished) {
+        this.runLaneUp(lane);
+      }
+    }
+  }
+
+  async pollLane(lane) {
+    if (lane.polling) return;
+    lane.polling = true;
+    try {
+      while (!this.closed && this.sessionToken && this.lanes.get(lane.id) === lane) {
+        lane.controller = new AbortController();
+        const response = await this.carrierRequest("api/v1/down", {
+          method: "POST",
+          token: this.sessionToken,
+          headers: { "X-Down-Cursor": lane.cursor, "X-Lane-ID": String(lane.id) },
+          signal: lane.controller.signal,
+        });
+        if (response.status === 204) {
+          if (response.headers.get("X-Lane-Closed") === "1") {
+            this.lanes.delete(lane.id);
+            this.rememberClosed(lane.id);
+            const socket = this.streams.get(lane.id);
+            if (socket) socket.remoteClose();
+            return;
+          }
+          continue;
+        }
+        if (response.status !== 200) throw new Error("WEB proxy lane downlink rejected.");
+        const next = response.headers.get("X-Down-Cursor") || "";
+        const data = Buffer.from(await response.arrayBuffer());
+        if (!next || !data.length) throw new Error("Invalid WEB proxy lane downlink response.");
+        const frames = parseWebProxyFrames(data);
+        if (frames.some((frame) => frame.streamId !== lane.id)) {
+          throw new Error("WEB proxy cross-lane frame.");
+        }
+        this.handleFrames(data, lane.id);
+        lane.cursor = next;
+      }
+    } catch {
+      if (!this.closed) this.fail();
+    } finally {
+      lane.polling = false;
+      lane.controller = null;
+    }
+  }
+
+  queueWebSocketLane(frame) {
+    const streamId = frame.readUIntBE(1, 3);
+    const type = frame.readUInt8(0);
+    let lane = this.lanes.get(streamId);
+    if (!lane) {
+      if (type !== WEB_FRAME.OPEN) return;
+      lane = this.ensureLane(streamId);
+    }
+    if (lane.finished) return;
+    lane.pending.push(frame);
+    if (type === WEB_FRAME.CLOSE) lane.localClosed = true;
+    if (!lane.socket) this.openWebSocketLane(lane);
+    else this.flushWebSocketLane(lane);
+  }
+
+  openWebSocketLane(lane) {
+    const socket = new WebSocket(
+      this.url("api/v1/ws"),
+      `tproxy-lane-v1.${this.sessionToken}.${lane.id}`,
+    );
+    socket.binaryType = "arraybuffer";
+    lane.socket = socket;
+    socket.onopen = () => {
+      lane.opened = true;
+      this.flushWebSocketLane(lane);
+    };
+    socket.onmessage = (event) => {
+      try {
+        if (!(event.data instanceof ArrayBuffer) || !event.data.byteLength) throw new Error("bad message");
+        const data = Buffer.from(event.data);
+        const frames = parseWebProxyFrames(data);
+        if (frames.some((frame) => frame.streamId !== lane.id)) throw new Error("cross-lane frame");
+        this.handleFrames(data, lane.id);
+      } catch {
+        this.fail();
+      }
+    };
+    socket.onerror = () => {};
+    socket.onclose = () => {
+      if (this.closed || lane.finished) return;
+      if (!lane.opened) {
+        this.fail();
+        return;
+      }
+      lane.finished = true;
+      this.lanes.delete(lane.id);
+      this.rememberClosed(lane.id);
+      const stream = this.streams.get(lane.id);
+      if (stream && !lane.localClosed) stream.remoteClose();
+    };
+  }
+
+  flushWebSocketLane(lane) {
+    const socket = lane.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN || !lane.pending.length || lane.finished) return;
+    try {
+      socket.send(this.joinPending(lane.pending));
+    } catch {
+      this.fail();
+    }
+  }
+
+  handleFrames(buffer, laneId = null) {
+    for (const frame of parseWebProxyFrames(buffer)) {
+      if (laneId !== null && frame.streamId !== laneId) throw new Error("WEB proxy cross-lane frame.");
+      switch (frame.type) {
+        case WEB_FRAME.DATA: {
+          const socket = this.streams.get(frame.streamId);
+          if (!socket) {
+            if (this.closedIds.has(frame.streamId)) continue;
+            throw new Error("WEB proxy frame for unknown stream.");
+          }
+          socket.deliver(frame.payload);
+          break;
+        }
+        case WEB_FRAME.CLOSE: {
+          const socket = this.streams.get(frame.streamId);
+          if (socket) socket.remoteClose();
+          else if (!this.closedIds.has(frame.streamId)) throw new Error("WEB proxy CLOSE for unknown stream.");
+          break;
+        }
+        case WEB_FRAME.WINDOW: {
+          if (frame.payload.length !== 4) throw new Error("Invalid WEB proxy WINDOW frame.");
+          const socket = this.streams.get(frame.streamId);
+          if (!socket) {
+            if (this.closedIds.has(frame.streamId)) continue;
+            throw new Error("WEB proxy WINDOW for unknown stream.");
+          }
+          socket.addSendCredit(frame.payload.readUInt32BE(0));
+          break;
+        }
+        case WEB_FRAME.PING:
+          if (frame.streamId !== 0) throw new Error("WEB proxy PING on nonzero stream.");
+          this.sendFrame(WEB_FRAME.PONG, 0, frame.payload);
+          break;
+        case WEB_FRAME.PONG:
+          if (frame.streamId !== 0) throw new Error("WEB proxy PONG on nonzero stream.");
+          break;
+        case WEB_FRAME.BYE:
+          throw new Error("WEB proxy relay closed the carrier.");
+        default:
+          throw new Error(`WEB proxy unsupported frame type ${frame.type}.`);
+      }
+    }
+  }
+
+  async openStream(socket) {
+    const streamId = this.nextStreamId++;
+    socket.streamId = streamId;
+    this.streams.set(streamId, socket);
+    try {
+      await this.ensureSession();
+      if (this.closed || this.failed) throw new Error("WEB proxy carrier closed.");
+      this.sendFrame(WEB_FRAME.OPEN, streamId, Buffer.alloc(0));
+    } catch (error) {
+      this.streams.delete(streamId);
+      this.rememberClosed(streamId);
+      throw error;
+    }
+  }
+
+  closeStream(socket, notify = true) {
+    const streamId = socket.streamId;
+    if (!streamId) return;
+    this.streams.delete(streamId);
+    this.rememberClosed(streamId);
+    if (notify && this.sessionToken && !this.closed) {
+      if (this.carrierMode === "websocket-lanes") {
+        const lane = this.lanes.get(streamId);
+        if (lane && lane.socket) {
+          this.sendFrame(WEB_FRAME.CLOSE, streamId, Buffer.alloc(0));
+          try { lane.socket.close(); } catch {}
+          lane.finished = true;
+          this.lanes.delete(streamId);
+        }
+      } else {
+        this.sendFrame(WEB_FRAME.CLOSE, streamId, Buffer.alloc(0));
+      }
+    }
+  }
+
+  fail() {
+    if (this.failed || this.closed) return;
+    this.failed = true;
+    const streams = [...this.streams.values()];
+    this.streams.clear();
+    for (const socket of streams) socket.remoteClose();
+    this.teardownSession().catch(() => {});
+    if (webProxyTransports.get(webProxyTransportKey(this.proxy)) === this) {
+      webProxyTransports.delete(webProxyTransportKey(this.proxy));
+    }
+  }
+
+  async teardownSession() {
+    const token = this.sessionToken;
+    this.sessionToken = "";
+    this.pollController?.abort();
+    for (const lane of this.lanes.values()) {
+      lane.controller?.abort();
+      try { lane.socket?.close(); } catch {}
+      lane.finished = true;
+    }
+    this.lanes.clear();
+    try { this.webSocket?.close(); } catch {}
+    this.webSocket = null;
+    if (token) {
+      await fetch(`${this.relayBase}api/v1/session`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+        redirect: "error",
+      }).catch(() => {});
+    }
+  }
+
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    const streams = [...this.streams.values()];
+    this.streams.clear();
+    for (const socket of streams) socket.remoteClose();
+    await this.teardownSession();
+    if (webProxyTransports.get(webProxyTransportKey(this.proxy)) === this) {
+      webProxyTransports.delete(webProxyTransportKey(this.proxy));
+    }
+  }
+}
+
+class PromisedWebProxySockets {
+  constructor(proxy) {
+    this.proxy = proxy;
+    this.transport = null;
+    this.streamId = 0;
+    this.closed = true;
+    this.stream = Buffer.alloc(0);
+    this.waiters = [];
+    this.sendCredit = WEB_WINDOW_BYTES;
+    this.uplink = [];
+    this.uplinkBytes = 0;
+    this.windowPending = 0;
+    this.windowTimer = null;
+  }
+
+  _wake() {
+    const waiters = this.waiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+
+  async _waitForBytes(minBytes) {
+    while (this.stream.length < minBytes && !this.closed) {
+      await new Promise((resolve) => this.waiters.push(resolve));
+    }
+    if (this.stream.length < minBytes) throw new Error("NetSocket was closed");
+  }
+
+  _grantReadCredit(bytes) {
+    if (!this.streamId || this.closed || !bytes) return;
+    this.windowPending += bytes;
+    if (this.windowPending >= 256 * 1024) {
+      this._flushWindow();
+      return;
+    }
+    if (!this.windowTimer) {
+      this.windowTimer = setTimeout(() => {
+        this.windowTimer = null;
+        this._flushWindow();
+      }, 20);
+      this.windowTimer.unref?.();
+    }
+  }
+
+  _flushWindow() {
+    if (!this.windowPending || !this.streamId || !this.transport) return;
+    const payload = Buffer.alloc(4);
+    payload.writeUInt32BE(this.windowPending, 0);
+    this.windowPending = 0;
+    this.transport.sendFrame(WEB_FRAME.WINDOW, this.streamId, payload);
+  }
+
+  async read(number) {
+    if (number == null) return this.readAll();
+    if (!number) return Buffer.alloc(0);
+    await this._waitForBytes(number);
+    const result = Buffer.from(this.stream.subarray(0, number));
+    this.stream = this.stream.subarray(number);
+    this._grantReadCredit(result.length);
+    return result;
+  }
+
+  async readExactly(number) {
+    let data = Buffer.alloc(0);
+    while (data.length < number) {
+      const chunk = await this.read(number - data.length);
+      if (!chunk.length) throw new Error("NetSocket was closed");
+      data = Buffer.concat([data, chunk]);
+    }
+    return data;
+  }
+
+  async readAll() {
+    await this._waitForBytes(1);
+    const result = Buffer.from(this.stream);
+    this.stream = Buffer.alloc(0);
+    this._grantReadCredit(result.length);
+    return result;
+  }
+
+  async connect(port, ip) {
+    this.stream = Buffer.alloc(0);
+    this.closed = false;
+    this.sendCredit = WEB_WINDOW_BYTES;
+    this.uplink = [];
+    this.uplinkBytes = 0;
+    this.transport = getWebProxyTransport(this.proxy);
+    await this.transport.openStream(this);
+    return this;
+  }
+
+  deliver(data) {
+    if (this.closed) return;
+    this.stream = Buffer.concat([this.stream, Buffer.from(data)]);
+    this._wake();
+  }
+
+  addSendCredit(delta) {
+    this.sendCredit += delta;
+    this._flushUplink();
+  }
+
+  _flushUplink() {
+    if (!this.transport || !this.streamId || this.closed) return;
+    while (this.uplink.length && this.sendCredit > 0) {
+      const head = this.uplink[0];
+      const take = Math.min(head.length, this.sendCredit, WEB_DATA_CHUNK);
+      const chunk = head.subarray(0, take);
+      this.sendCredit -= take;
+      this.uplinkBytes -= take;
+      if (take === head.length) this.uplink.shift();
+      else this.uplink[0] = head.subarray(take);
+      this.transport.sendFrame(WEB_FRAME.DATA, this.streamId, Buffer.from(chunk));
+    }
+  }
+
+  write(data) {
+    if (this.closed) throw new Error("NetSocket was closed");
+    const buf = Buffer.from(data);
+    for (let offset = 0; offset < buf.length; offset += WEB_DATA_CHUNK) {
+      this.uplink.push(Buffer.from(buf.subarray(offset, offset + WEB_DATA_CHUNK)));
+    }
+    this.uplinkBytes += buf.length;
+    if (this.uplinkBytes > WEB_STREAM_UPLINK_LIMIT) {
+      this.remoteClose();
+      this.transport?.closeStream(this);
+      return;
+    }
+    this._flushUplink();
+  }
+
+  remoteClose() {
+    if (this.closed && !this.streamId) return;
+    this.closed = true;
+    if (this.windowTimer) {
+      clearTimeout(this.windowTimer);
+      this.windowTimer = null;
+    }
+    this.streamId = this.streamId;
+    this._wake();
+  }
+
+  async close() {
+    const wasClosed = this.closed;
+    this.closed = true;
+    if (this.windowTimer) {
+      clearTimeout(this.windowTimer);
+      this.windowTimer = null;
+    }
+    this._wake();
+    if (this.transport && this.streamId && !wasClosed) {
+      this.transport.closeStream(this);
+    }
+  }
+
+  toString() {
+    return "PromisedWebProxySocket";
+  }
+}
+
 function toPlainId(value) {
   if (value === undefined || value === null) return "";
   if (typeof value === "bigint") return value.toString();
@@ -741,6 +1530,75 @@ function summarizeMediaFiles(files = []) {
   return `Sent ${files.length} media files`;
 }
 
+function normalizeWebProxyHost(hostname) {
+  const host = String(hostname || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!host || host.length > 253 || !host.includes(".") || net.isIP(host)) return "";
+  for (const label of host.split(".")) {
+    if (!label || label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) return "";
+  }
+  // "Ends in a number" hosts are IP shorthands, not DNS names.
+  const last = host.split(".").at(-1);
+  if (/^\d+$/.test(last) || /^0x[0-9a-f]*$/i.test(last)) return "";
+  return host;
+}
+
+function normalizeWebProxyBasePath(pathname) {
+  const path = String(pathname || "").replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!path) return "";
+  if (path.length > 128) return null;
+  for (const segment of path.split("/")) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(segment)) return null;
+  }
+  return path;
+}
+
+function buildWebProxy(hostname, pathname, secretRaw, logger) {
+  const host = normalizeWebProxyHost(hostname);
+  if (!host) {
+    logger?.("[remote-channel] Web proxy URL must include a valid DNS hostname.");
+    return undefined;
+  }
+  const basePath = normalizeWebProxyBasePath(pathname);
+  if (basePath === null) {
+    logger?.("[remote-channel] Web proxy URL base path is invalid.");
+    return undefined;
+  }
+  const decoded = decodeWebProxySecret(secretRaw);
+  if (!decoded) {
+    logger?.("[remote-channel] Web proxy URL must include a valid MTProxy secret (16-byte hex or base64url).");
+    return undefined;
+  }
+  if (decoded.ee) {
+    logger?.("[remote-channel] Web proxy does not support ee (TLS-emulation) MTProxy secrets.");
+    return undefined;
+  }
+  return {
+    webProxy: true,
+    MTProxy: true,
+    ip: host,
+    port: 443,
+    host,
+    basePath,
+    secret: decoded.bytes.toString("hex"),
+    secretBytes: decoded.bytes,
+    timeout: 10,
+  };
+}
+
+function parseWebProxyLink(url) {
+  const server = url.searchParams.get("server") || "";
+  const secret = url.searchParams.get("secret") || "";
+  let address;
+  try {
+    address = new URL(`https://${server.replace(/^https:\/\//i, "")}`);
+  } catch {
+    return undefined;
+  }
+  if (address.port && address.port !== "443") return undefined;
+  // Marker-prefixed secrets are decoded by buildWebProxy -> decodeWebProxySecret.
+  return buildWebProxy(address.hostname, address.pathname, secret, null);
+}
+
 function parseTelegramProxy(proxyUrl, logger = null) {
   const raw = String(proxyUrl || "").trim();
   if (!raw) return undefined;
@@ -748,6 +1606,36 @@ function parseTelegramProxy(proxyUrl, logger = null) {
   try {
     const url = new URL(raw);
     const protocol = url.protocol.toLowerCase();
+    // Telegram WEB proxy links: tg://webproxy?... and https://t.me/webproxy?...
+    if (
+      protocol === "tg:" &&
+      url.hostname.toLowerCase() === "webproxy"
+    ) {
+      const parsed = parseWebProxyLink(url);
+      if (!parsed) logger?.("[remote-channel] Invalid Telegram webproxy link.");
+      return parsed;
+    }
+    if (
+      protocol === "https:" &&
+      url.hostname.toLowerCase() === "t.me" &&
+      url.pathname === "/webproxy"
+    ) {
+      const parsed = parseWebProxyLink(url);
+      if (!parsed) logger?.("[remote-channel] Invalid Telegram webproxy link.");
+      return parsed;
+    }
+    if (protocol === "webproxy:") {
+      if (url.port && url.port !== "443") {
+        logger?.("[remote-channel] Web proxy port must be 443.");
+        return undefined;
+      }
+      const secret =
+        decodeURIComponent(url.password || "") ||
+        decodeURIComponent(url.username || "") ||
+        url.searchParams.get("secret") ||
+        "";
+      return buildWebProxy(url.hostname, url.pathname, secret, logger);
+    }
     const port = Number(url.port || 0);
     if (!url.hostname || !port) {
       logger?.("[remote-channel] Telegram proxy URL must include host and port.");
@@ -792,7 +1680,7 @@ function parseTelegramProxy(proxyUrl, logger = null) {
       };
     }
     logger?.(
-      "[remote-channel] Telegram MTProto mode supports http://, https://, socks4://, socks5://, or mtproxy:// proxy URLs.",
+      "[remote-channel] Telegram MTProto mode supports http://, https://, socks4://, socks5://, mtproxy://, or webproxy:// proxy URLs.",
     );
   } catch (error) {
     logger?.(`[remote-channel] invalid Telegram proxy URL: ${errorMessage(error)}`);
@@ -806,6 +1694,9 @@ function getTelegramClientConnectionOptions(proxyUrl, logger = null) {
   if (!proxy) return {};
   if (proxy.httpProxy) {
     return { proxy, networkSocket: PromisedHttpProxySockets };
+  }
+  if (proxy.webProxy) {
+    return { proxy, networkSocket: PromisedWebProxySockets };
   }
   return { proxy };
 }
@@ -3026,9 +3917,15 @@ export function createRemoteChannelManager(deps = {}) {
 }
 
 export {
+  decodeWebProxySecret,
+  deriveWebProxyBridgeCapability,
+  encodeWebProxyFrame,
   getTelegramClientConnectionOptions,
   normalizeSongbirdSource,
   normalizeTelegramSource,
   parseTelegramProxy,
+  parseWebProxyFrames,
   resolveSongbirdSource,
+  WebProxyTransport,
+  PromisedWebProxySockets,
 };

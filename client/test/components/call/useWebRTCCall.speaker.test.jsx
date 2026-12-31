@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWebRTCCall } from "../../../src/hooks/chat/useWebRTCCall.js";
 import { CallScreen } from "../../../src/components/call/CallScreen.jsx";
 import { sendCallSignal, fetchIceServers } from "../../../src/api/chatApi.js";
+import { generateCallKeyPair } from "../../../src/crypto/callE2ee.js";
 
 // No network in tests: the hook fetches ICE servers on mount.
 vi.mock("../../../src/api/chatApi.js", () => ({
@@ -42,6 +43,64 @@ describe("useWebRTCCall speaker toggle", () => {
     await expect
       .element(page.getByRole("button", { name: "speaker on" }))
       .toBeInTheDocument();
+  });
+});
+
+function CameraSpeakerHarness() {
+  const realtimeSenderRef = useRef(() => true);
+  const {
+    callState,
+    isCameraOff,
+    isSpeakerOn,
+    acceptCall,
+    toggleCamera,
+    toggleSpeaker,
+    handleSignal,
+  } = useWebRTCCall({ realtimeSenderRef });
+  return (
+    <div>
+      <p data-testid="call-state">{callState}</p>
+      <p data-testid="is-camera-off">{String(isCameraOff)}</p>
+      <button type="button" onClick={() => handleSignal({ type: "call:incoming", chatId: "c1", callType: "voice" })}>
+        simulate incoming
+      </button>
+      <button type="button" onClick={acceptCall}>
+        accept
+      </button>
+      <button type="button" onClick={toggleSpeaker}>
+        {isSpeakerOn ? "speaker on" : "speaker off"}
+      </button>
+      <button type="button" onClick={toggleCamera}>
+        toggle camera
+      </button>
+    </div>
+  );
+}
+
+describe("useWebRTCCall speaker on camera open", () => {
+  test("opening the camera forces speaker back on", async () => {
+    vi.spyOn(navigator.mediaDevices, "getUserMedia").mockImplementation(
+      async (constraints = {}) => {
+        if (constraints?.video) {
+          return document.createElement("canvas").captureStream();
+        }
+        return new MediaStream();
+      },
+    );
+    render(<CameraSpeakerHarness />);
+    await userEvent.click(page.getByRole("button", { name: "simulate incoming" }));
+    await userEvent.click(page.getByRole("button", { name: "accept" }));
+    await expect.element(page.getByTestId("call-state")).toHaveTextContent("connected");
+    await expect.element(page.getByTestId("is-camera-off")).toHaveTextContent("true");
+
+    // Speaker off while the camera is off...
+    await userEvent.click(page.getByRole("button", { name: "speaker on" }));
+    await expect.element(page.getByRole("button", { name: "speaker off" })).toBeInTheDocument();
+
+    // ...opening the camera forces it back on.
+    await userEvent.click(page.getByRole("button", { name: "toggle camera" }));
+    await expect.element(page.getByTestId("is-camera-off")).toHaveTextContent("false");
+    await expect.element(page.getByRole("button", { name: "speaker on" })).toBeInTheDocument();
   });
 });
 
@@ -481,6 +540,10 @@ describe("useWebRTCCall without a camera", () => {
 
   function NoCameraOfferHarness() {
     const { startCall, handleSignal } = useWebRTCCall({});
+    const [calleePublicKey, setCalleePublicKey] = useState(null);
+    useEffect(() => {
+      void generateCallKeyPair().then((kp) => setCalleePublicKey(kp.publicKeyBase64));
+    }, []);
     return (
       <div>
         <button
@@ -491,7 +554,10 @@ describe("useWebRTCCall without a camera", () => {
         </button>
         <button
           type="button"
-          onClick={() => handleSignal({ type: "call:accepted", chatId: "c1" })}
+          disabled={!calleePublicKey}
+          onClick={() =>
+            handleSignal({ type: "call:accepted", chatId: "c1", e2eePublicKey: calleePublicKey })
+          }
         >
           simulate accepted
         </button>
@@ -775,6 +841,49 @@ describe("CallScreen local reject timing", () => {
       .poll(() => Boolean(document.querySelector('[role="dialog"]')), {
         timeout: 2000,
       })
+      .toBe(false);
+  });
+});
+
+describe("CallScreen E2EE verification emojis", () => {
+  test("shows 4 emojis instead of the Secure label; click opens the E2EE tooltip", async () => {
+    render(
+      <CallScreen
+        callState="connected"
+        callEndReason={null}
+        isCallClosing={false}
+        callType="voice"
+        callPeer={{ username: "bob", nickname: "Bob" }}
+        callDuration={1}
+        callQuality={{ level: 0, rttMs: null, packetLossPct: null }}
+        callFingerprint="0123456789abcdef0123456789abcdef"
+        isMuted={false}
+        isCameraOff
+        isRemoteCameraOff
+        isSpeakerOn
+        onAccept={() => {}}
+        onReject={() => {}}
+        onEnd={() => {}}
+        onToggleMute={() => {}}
+        onToggleCamera={() => {}}
+        onToggleSpeaker={() => {}}
+      />,
+    );
+    const emojiButton = page.getByRole("button", { name: "Verify end-to-end encryption" });
+    await expect.element(emojiButton).toBeInTheDocument();
+    expect(page.getByText("Secure", { exact: true }).query()).toBeNull();
+
+    await userEvent.click(emojiButton);
+    await expect
+      .element(page.getByText(/This call is end-to-end encrypted/))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Compare the four emojis/))
+      .toBeInTheDocument();
+
+    await userEvent.click(emojiButton);
+    await expect
+      .poll(() => Boolean(document.querySelector('[role="tooltip"]')))
       .toBe(false);
   });
 });

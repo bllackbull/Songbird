@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Chat,
   ImageIcon,
@@ -135,10 +136,10 @@ export const DataSettingsPanel = memo(function DataSettingsPanel({
         </button>
       </div>
 
-      {confirmClearOpen ? (
+      {confirmClearOpen && typeof document !== "undefined" ? createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-6">
-          <div className="w-full max-w-sm rounded-2xl border border-rose-100/70 bg-white p-6 shadow-xl dark:border-rose-500/30 dark:bg-slate-950">
-            <h3 className="text-lg font-semibold text-rose-600 dark:text-rose-300">
+          <div role="dialog" aria-modal="true" aria-labelledby="data-clear-modal-title" className="w-full max-w-sm rounded-2xl border border-rose-100/70 bg-white p-6 shadow-xl dark:border-rose-500/30 dark:bg-slate-950">
+            <h3 id="data-clear-modal-title" className="text-lg font-semibold text-rose-600 dark:text-rose-300">
               Clear cached data
             </h3>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
@@ -165,7 +166,8 @@ export const DataSettingsPanel = memo(function DataSettingsPanel({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   );

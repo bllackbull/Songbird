@@ -1,8 +1,8 @@
 /**
- * Telegram connection card tests for the admin ServicesTab.
+ * Remote channel row tests for the admin ServicesTab.
  *
- * The card shows an "environment" badge and is locked when Telegram
- * credentials are set in .env.
+ * The row shows an "environment" badge and locks Edit/Disconnect when
+ * Telegram credentials are set in .env.
  */
 import { describe, test, expect, vi, afterEach } from "vitest";
 import { render } from "vitest-browser-react";
@@ -21,6 +21,8 @@ function makeData(remoteChannel) {
       reachable: null,
       latencyMs: null,
     },
+    push: { configured: false, subscriptionCount: null },
+    proxies: {},
   };
 }
 
@@ -43,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ServicesTab Telegram connection card", () => {
+describe("ServicesTab Telegram row", () => {
   test("env-managed Telegram credentials show an environment badge", async () => {
     mockFetch();
     render(
@@ -56,12 +58,41 @@ describe("ServicesTab Telegram connection card", () => {
         })}
       />,
     );
-    const card = page.getByRole("button", { name: /telegram connection/i });
-    await expect.element(card).toBeInTheDocument();
-    await expect.element(card).toBeDisabled();
-    await expect.element(card.getByText("environment")).toBeInTheDocument();
+    const row = page.getByRole("row", { name: /telegram/i });
+    await expect.element(row.getByText("Telegram", { exact: true })).toBeInTheDocument();
     await expect
-      .element(card.getByText("Telegram credentials are set in .env"))
+      .element(row.getByRole("button", { name: /edit telegram/i }))
+      .toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /disconnect telegram/i }))
+      .toBeDisabled();
+    await expect.element(row.getByText("environment")).toBeInTheDocument();
+    await expect
+      .element(row.getByText("Telegram credentials are set in .env"))
       .toBeInTheDocument();
+  });
+
+  test("unlinked Telegram locks Disconnect", async () => {
+    mockFetch();
+    render(
+      <ServicesTab
+        data={makeData({
+          enabled: true,
+          telegramConfigured: false,
+          telegramConnected: false,
+          telegramManagedByEnv: false,
+        })}
+      />,
+    );
+    const row = page.getByRole("row", { name: /telegram/i });
+    await expect
+      .element(row.getByRole("button", { name: /disconnect telegram/i }))
+      .toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /edit telegram/i }))
+      .not.toBeDisabled();
+    await expect
+      .element(row.getByRole("button", { name: /health check telegram/i }))
+      .toBeDisabled();
   });
 });

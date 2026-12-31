@@ -46,6 +46,12 @@ const browserOptimizeInclude = [
   "react/jsx-runtime",
   "react-dom",
   "react-dom/client",
+  // Imported by utils/markdown.js (message rendering): discovering these
+  // mid-run re-optimizes and reloads the next Firefox iframe, which then
+  // fails to connect within 60s.
+  "dompurify",
+  "marked",
+  "highlight.js/lib/common",
 ];
 
 export default defineConfig({
@@ -70,6 +76,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: [
+            "test/unit/**/*.{test,spec}.{js,jsx}",
             "test/utils/**/*.{test,spec}.{js,jsx}",
             "test/hooks/**/*.{test,spec}.{js,jsx}",
           ],
@@ -84,7 +91,15 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["test/components/**/*.{test,spec}.{js,jsx}"],
-          exclude: ["test/bench/**"],
+          // CI runs secretChatUI in its own step (see build.yml): in
+          // vitest 5.1.2 on Firefox, the file loaded right after it fails
+          // to connect. Shard steps set this env var to exclude it there.
+          exclude: [
+            "test/bench/**",
+            ...(process.env.VITEST_EXCLUDE_SECRET_CHAT_UI === "1"
+              ? ["test/components/chat/secretChatUI.test.jsx"]
+              : []),
+          ],
           // Fail individual tests quickly rather than hanging the whole CI job
           testTimeout: 20000,
           browser: {

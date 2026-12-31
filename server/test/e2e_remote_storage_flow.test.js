@@ -41,6 +41,11 @@ describe("E2E S3 & Local Upload Lifecycle", () => {
           storageProvider: localProvider,
           storageProcessingMode: "local",
           isMember: () => true,
+          findMessageById: () => ({
+            id: "local-msg",
+            chat_id: "local-chat",
+          }),
+          findChatById: () => ({ id: "local-chat", type: "dm" }),
           isPendingUploadOwner: () => true,
           createMessageFiles: createMessageFilesMock,
           findMessageFileById: (id) =>
@@ -243,6 +248,14 @@ describe("E2E S3 & Local Upload Lifecycle", () => {
           storageProvider: mockRemoteProvider,
           storageProcessingMode: "remote",
           isMember: () => true,
+          findMessageById: () => ({
+            id: "remote-msg",
+            chat_id: "10101010-1010-4010-a010-101010101010",
+          }),
+          findChatById: () => ({
+            id: "10101010-1010-4010-a010-101010101010",
+            type: "dm",
+          }),
           isPendingUploadOwner: () => true,
           webhookSecret: "super-secret-webhook-key",
           createMessageFiles: createMessageFilesMock,

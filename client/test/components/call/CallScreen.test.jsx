@@ -82,6 +82,31 @@ describe("CallScreen controls layout", () => {
       expect(buttonLabels()).toEqual(["Accept call", "Reject call"]);
     });
 
+    test("identity block is vertically centered and buttons share the connected call's bottom row", async () => {
+      render(<CallScreen {...makeProps()} />);
+      await expect
+        .element(page.getByRole("button", { name: "Accept call" }))
+        .toBeInTheDocument();
+
+      // Identity column fills the available height and centers its content;
+      // the 54px top padding shifts that center down to the midpoint
+      // between the top row (54px) and the controls.
+      const heading = page.getByRole("heading", { name: "Alice" }).element();
+      let node = heading;
+      while (node && !node.className.includes("flex-1")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
+      expect(node.className).toContain("pt-[54px]");
+
+      // Controls sit at pb-8 — the same bottom distance as the
+      // connected End call button.
+      const controls = page
+        .getByRole("button", { name: "Accept call" })
+        .element().parentElement.parentElement;
+      expect(controls.className).toContain("pb-8");
+      expect(controls.className).not.toContain("pb-48");
+    });
+
     test("accept and reject fire their handlers", async () => {
       const props = makeProps();
       render(<CallScreen {...props} />);
@@ -89,6 +114,27 @@ describe("CallScreen controls layout", () => {
       expect(props.onAccept).toHaveBeenCalledTimes(1);
       await userEvent.click(page.getByRole("button", { name: "Reject call" }));
       expect(props.onReject).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("calling (outgoing call)", () => {
+    test("identity block is vertically centered like ringing and End button sits on the same bottom row", async () => {
+      render(<CallScreen {...makeProps({ callState: "calling" })} />);
+      await expect
+        .element(page.getByRole("button", { name: "End call" }))
+        .toBeInTheDocument();
+
+      const heading = page.getByRole("heading", { name: "Alice" }).element();
+      let node = heading;
+      while (node && !node.className.includes("flex-1")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
+      expect(node.className).toContain("pt-[54px]");
+
+      let controls = page.getByRole("button", { name: "End call" }).element();
+      while (controls && !controls.className.includes("pb-8")) controls = controls.parentElement;
+      expect(controls).not.toBeNull();
+      expect(controls.className).not.toContain("pb-48");
     });
   });
 
@@ -104,7 +150,7 @@ describe("CallScreen controls layout", () => {
         .toBeInTheDocument();
 
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera off",
         "Share screen",
@@ -158,7 +204,7 @@ describe("CallScreen controls layout", () => {
 
       // Camera starts off in voice calls, but the toggle is still shown
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera on",
         "Share screen",
@@ -215,7 +261,7 @@ describe("CallScreen controls layout", () => {
           .toBeInTheDocument();
 
         expect(buttonLabels()).toEqual([
-          "Chat",
+          "Back to chats",
           "Turn speaker off",
           "Turn camera off",
           "Share screen",
@@ -278,7 +324,7 @@ describe("CallScreen controls layout", () => {
         "text-red-400",
       );
       expect(buttonLabels()).toEqual([
-        "Chat",
+        "Back to chats",
         "Turn speaker off",
         "Turn camera off",
         "Share screen",
@@ -391,8 +437,11 @@ describe("CallScreen controls layout", () => {
       expect(local).not.toBeNull();
       expect(remote.className).toContain("hidden");
       // Positioning lives on the tile wrapper that contains the local video.
+      // It must stack above the centered identity overlay (z-10) so the
+      // peer avatar/name don't paint over your own camera preview.
       expect(local.parentElement.className).toContain("inset-0");
       expect(local.parentElement.className).toContain("rounded-2xl");
+      expect(local.parentElement.className).toContain("z-20");
     });
 
     test("both cameras off: no visible video, element stays mounted hidden", async () => {
@@ -473,7 +522,7 @@ describe("CallScreen controls layout", () => {
       remote.dispatchEvent(new Event("loadedmetadata"));
 
       // Minimize into the floating box and check it follows the remote ratio
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
       const styleRatio = (el) => {
@@ -489,7 +538,7 @@ describe("CallScreen controls layout", () => {
     });
   });
 
-  describe("Secure badge tooltip stacking", () => {
+  describe("Emoji badge popover stacking", () => {
     // Tailwind is not loaded in browser tests, so declare the utilities the
     // stacking assertion depends on: the call screen overlay's and the
     // tooltip pill's (bracketed class names are CSS-escaped in selectors).
@@ -508,23 +557,23 @@ describe("CallScreen controls layout", () => {
     });
     afterAll(() => styleEl.remove());
 
-    test("Secure badge tooltip stacks above the call screen overlay", async () => {
+    test("no Secure label on ringing or connected screens; emojis appear once the fingerprint exists", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "ringing",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
         />,
       );
-      await page.getByText("Secure").hover();
-      await expect.element(page.getByRole("tooltip")).toBeInTheDocument();
-
-      const tooltip = page.getByRole("tooltip").element();
-      const overlay = document.querySelector('[class*="z-[9999]"]');
-      const tooltipZ = Number(getComputedStyle(tooltip).zIndex);
-      const overlayZ = Number(getComputedStyle(overlay).zIndex);
-      expect(tooltipZ).toBeGreaterThan(overlayZ);
+      await expect
+        .element(page.getByRole("button", { name: "Accept call" }))
+        .toBeInTheDocument();
+      expect(page.getByText("Secure", { exact: true }).query()).toBeNull();
     });
 
-    test("connected peer-info bar moves up but keeps the video stage pinned", async () => {
+    test("connected header is a 136px spacer so the video stage keeps its original size", async () => {
       render(
         <CallScreen
           {...makeProps({ callState: "connected", callType: "voice" })}
@@ -532,38 +581,45 @@ describe("CallScreen controls layout", () => {
       );
       const name = page.getByText("Alice");
       await expect.element(name).toBeInTheDocument();
-      const bar = name.element().closest("div.relative.z-20");
-      // The bar must keep its ORIGINAL total height (pt-14 + pb-6 == the old
-      // pt-20) so the flex-1 video stage below does not expand upward when the
-      // avatar content moves up - otherwise the camera box would travel up
-      // with it and the two would still nearly overlap.
-      expect(bar.className).toContain("pt-14");
-      expect(bar.className).toContain("pb-6");
-      expect(bar.className).not.toContain("pt-20");
+      const dialog = page.getByRole("dialog").element();
+      // Original header height (pt-14 + h-14 avatar + pb-6) preserved as a
+      // spacer; peer identity now centers inside the stage below it.
+      const spacer = [...dialog.querySelectorAll("div")].find((el) =>
+        el.className.includes("h-[136px]"),
+      );
+      expect(spacer).toBeTruthy();
+      expect(dialog.querySelector('video[aria-label="Remote video"]')).not.toBeNull();
+      // Avatar block is vertically centered (justify-center) in the stage.
+      let node = name.element();
+      while (node && !node.className.includes("inset-0")) node = node.parentElement;
+      expect(node).not.toBeNull();
+      expect(node.className).toContain("justify-center");
     });
 
-    test("Secure badge zone outstacks the peer-info bar for hit-testing", async () => {
+    test("Emoji badge zone outstacks the peer-info bar for hit-testing", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
         />,
       );
       const name = page.getByText("Alice");
       await expect.element(name).toBeInTheDocument();
 
-      // The badge hovering zone and the peer-info bar both span the badge's
-      // on-screen position; with an equal z-index the later DOM node (the
-      // bar, with its transparent top padding) wins pointer events and the
-      // Tooltips around the badge never see a hover. The badge zone must sit
-      // strictly above it.
+      // The badge hovering zone must sit strictly above the peer-info
+      // overlay (now a centered block inside the stage) for hit-testing.
       const badgeZone = page
-        .getByText("Secure")
+        .getByRole("button", { name: "Verify end-to-end encryption" })
         .element()
         .closest("div.absolute");
-      const bar = name.element().closest("div.relative.z-20");
-      const badgeZ = Number(getComputedStyle(badgeZone).zIndex);
-      const barZ = Number(getComputedStyle(bar).zIndex);
-      expect(badgeZ).toBeGreaterThan(barZ);
+      const bar = name.element().closest(".inset-0");
+      // Computed z-index is "auto" in the isolated test stylesheet, so
+      // compare the stacking classes directly (z-30 badge over z-10 overlay).
+      expect(badgeZone.className).toContain("z-30");
+      expect(bar.className).toContain("z-10");
     });
   });
 
@@ -640,44 +696,94 @@ describe("CallScreen controls layout", () => {
     });
   });
 
-  describe("Chat button and floating PiP mode", () => {
-    test("Chat button is shown on connected call as icon-only secondary button with h-16 w-16 size", async () => {
+  describe("Connected call peer header layout", () => {
+    test("avatar is large and centered, name under it, status line under the name", async () => {
       render(
         <CallScreen
-          {...makeProps({ callState: "connected", callType: "voice" })}
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callDuration: 0,
+            callPeer: { username: "bob", nickname: "Bob" },
+          })}
         />,
       );
-      const chatBtn = page.getByRole("button", { name: "Chat" });
-      await expect.element(chatBtn).toBeInTheDocument();
-      const el = chatBtn.element();
-      expect(el.className).toContain("h-16");
-      expect(el.className).toContain("w-16");
+      const heading = page.getByRole("heading", { name: "Bob" });
+      await expect.element(heading).toBeInTheDocument();
+      // Name + status share the centered column under the avatar.
+      const nameRow = heading.element().parentElement;
+      expect(nameRow.className).toContain("justify-center");
+      const column = nameRow.parentElement;
+      expect(column.className).toContain("flex-col");
+      expect(column.className).toContain("items-center");
+      // Centered in height too: the overlay fills the stage and centers content.
+      expect(column.className).toContain("justify-center");
+      expect(column.className).toContain("inset-0");
+      // The large centered avatar sits in the column above the name.
+      const avatarEl = [...column.children].find((el) =>
+        el.className.includes("h-24"),
+      );
+      expect(avatarEl).toBeTruthy();
+      expect(avatarEl.className).toContain("h-24");
+      expect(avatarEl.className).toContain("w-24");
+      // Status/timer line is the next sibling under the name.
+      expect(column.textContent).toContain("00:00");
+    });
+  });
+
+  describe("Back button and floating PiP mode", () => {
+    test("Back button keeps phone size/placement with the old chat button look", async () => {
+      render(
+        <CallScreen
+          {...makeProps({
+            callState: "connected",
+            callType: "voice",
+            callFingerprint: "0123456789abcdef0123456789abcdef",
+          })}
+        />,
+      );
+      const backBtn = page.getByRole("button", { name: "Back to chats" });
+      await expect.element(backBtn).toBeInTheDocument();
+      const el = backBtn.element();
+      expect(el.className).toContain("h-9");
+      expect(el.className).toContain("w-9");
+      expect(el.className).toContain("rounded-full");
       expect(el.className).toContain("bg-transparent");
       expect(el.className).not.toContain("border");
+      // Absolute positioning lives on the Tooltip wrapper around the button.
+      expect(el.parentElement.className).toContain("absolute");
+      expect(el.parentElement.className).toContain("left-6");
+      expect(el.querySelector("svg")).not.toBeNull();
       expect(el.textContent.trim()).toBe("");
-      // Check that it's in the target user bar on the right side with increased side gap
-      const bar = el.closest("div.relative.z-20");
-      expect(bar).not.toBeNull();
-      expect(bar.className).toContain("justify-between");
-      expect(bar.className).toContain("px-10");
-      expect(bar.className).toContain("sm:px-14");
+      // The full-width emoji/Secure strip at the top must be click-through
+      // (only the badge itself re-enables events) or it swallows clicks
+      // meant for the back button underneath it.
+      const badgeZone = page
+        .getByRole("button", { name: "Verify end-to-end encryption" })
+        .element()
+        .closest("div.absolute");
+      expect(badgeZone.className).toContain("pointer-events-none");
+      // Same row as the back button: 36px tall starting at the same 18px top.
+      expect(badgeZone.className).toContain("top-[18px]");
+      expect(badgeZone.className).toContain("h-9");
+      expect(badgeZone.className).toContain("items-center");
     });
 
-    test("Chat button is not shown during ringing state", async () => {
+    test("Back button is not shown during ringing state", async () => {
       render(<CallScreen {...makeProps({ callState: "ringing" })} />);
       await expect
-        .element(page.getByRole("button", { name: "Chat" }))
+        .element(page.getByRole("button", { name: "Back to chats" }))
         .not.toBeInTheDocument();
     });
 
-    test("Chat button is not shown during calling state", async () => {
+    test("Back button is not shown during calling state", async () => {
       render(<CallScreen {...makeProps({ callState: "calling" })} />);
       await expect
-        .element(page.getByRole("button", { name: "Chat" }))
+        .element(page.getByRole("button", { name: "Back to chats" }))
         .not.toBeInTheDocument();
     });
 
-    test("clicking Chat button exits fullscreen and renders floating box in top right corner by default", async () => {
+    test("clicking Back button renders floating box in top right corner by default", async () => {
       render(
         <CallScreen
           {...makeProps({
@@ -688,9 +794,9 @@ describe("CallScreen controls layout", () => {
         />,
       );
       await expect.element(page.getByRole("dialog")).toBeInTheDocument();
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
 
-      // Fullscreen dialog is gone
+      // Fullscreen dialog is gone (PiP box animates into the corner)
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       // Floating box is in the document with top-right positioning and smooth entrance animation
@@ -718,7 +824,7 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
 
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
@@ -738,7 +844,7 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       const box = page.getByTestId("floating-call-box");
@@ -759,7 +865,7 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
       await expect.element(box).toBeInTheDocument();
 
@@ -783,8 +889,9 @@ describe("CallScreen controls layout", () => {
           {...makeProps({ callState: "connected", callType: "voice" })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       const boxEl = box.element();
 
       // Drag towards upper-left
@@ -805,7 +912,7 @@ describe("CallScreen controls layout", () => {
       );
       await expect.poll(() => document.body.style.overflow).toBe("hidden");
 
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       await expect.poll(() => document.body.style.overflow).toBe("");
 
       await userEvent.click(page.getByTestId("floating-call-box"));
@@ -842,7 +949,7 @@ describe("CallScreen controls layout", () => {
       );
       await expect.element(page.getByRole("dialog")).toBeInTheDocument();
       const dialog = page.getByRole("dialog").element();
-      const avatarEl = dialog.querySelector(".rounded-full");
+      const avatarEl = dialog.querySelector(".h-24");
       expect(avatarEl.style.backgroundColor).toBe("rgb(139, 92, 246)");
     });
 
@@ -856,8 +963,9 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       const avatarEl = box.element().querySelector(".rounded-full");
       expect(avatarEl.style.backgroundColor).toBe("rgb(239, 68, 68)");
     });
@@ -917,8 +1025,9 @@ describe("CallScreen controls layout", () => {
           })}
         />,
       );
-      await userEvent.click(page.getByRole("button", { name: "Chat" }));
+      await userEvent.click(page.getByRole("button", { name: "Back to chats" }));
       const box = page.getByTestId("floating-call-box");
+      await expect.element(box).toBeInTheDocument();
       expect(box.element().querySelector('[aria-label="Verified"]')).not.toBeNull();
       expect(box.element().querySelector('[aria-label="Server Owner"]')).not.toBeNull();
     });
@@ -1169,7 +1278,7 @@ describe("CallScreen screen sharing", () => {
 });
 
 describe("camera flip button", () => {
-  test("shows overlay button on local preview and calls onFlipCamera", async () => {
+  test("takes the speaker button's slot while the camera is open and calls onFlipCamera", async () => {
     const onFlipCamera = vi.fn();
     const props = makeProps({
       callState: "connected",
@@ -1182,13 +1291,17 @@ describe("camera flip button", () => {
     render(<CallScreen {...props} />);
     const flip = page.getByRole("button", { name: "Flip camera" });
     await expect.element(flip).toBeInTheDocument();
-    // Same 40px family as the other stage overlay buttons (touch target).
-    expect(flip.element().className).toContain("h-10 w-10");
+    // Same 64px control family as the other control-row buttons.
+    expect(flip.element().className).toContain("h-16 w-16");
+    // The speaker toggle is replaced while flipping is available.
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .not.toBeInTheDocument();
     await userEvent.click(flip);
     expect(onFlipCamera).toHaveBeenCalledTimes(1);
   });
 
-  test("hidden when canFlipCamera is false", async () => {
+  test("speaker button shows instead when canFlipCamera is false", async () => {
     render(
       <CallScreen
         {...makeProps({
@@ -1202,6 +1315,28 @@ describe("camera flip button", () => {
     await expect
       .element(page.getByRole("button", { name: "Flip camera" }))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .toBeInTheDocument();
+  });
+
+  test("speaker button shows instead while the camera is off", async () => {
+    render(
+      <CallScreen
+        {...makeProps({
+          callState: "connected",
+          callType: "video",
+          isCameraOff: true,
+          canFlipCamera: true,
+        })}
+      />,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Flip camera" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Turn speaker off" }))
+      .toBeInTheDocument();
   });
 
   test("local video fills its PiP box", async () => {

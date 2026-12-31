@@ -73,6 +73,10 @@ nano .env
 | `REMOTE_CHANNEL_TELEGRAM_SESSION_STRING` | `string` | `""` | Telegram StringSession. Treat it like a password. |
 | `REMOTE_CHANNEL_TELEGRAM_PROXY_URL` | `string` | `""` | Telegram MTProto proxy URL. (`REMOTE_CHANNEL_PROXY_URL` is supported as a legacy fallback.) |
 | `REMOTE_CHANNEL_SONGBIRD_PROXY_URL` | `string` | `""` | HTTP/HTTPS proxy for outbound requests from this server to remote Songbird servers. |
+| `GLOBAL_PROXY_URL` | `string` | `""` | Global proxy (http/https/socks4/socks5) used by any service without its own proxy URL. `PROXY_URL` is accepted as an alias. Restart required for baked clients. |
+| `WORKER_PROXY_URL` | `string` | `""` | Proxy for requests to a remote media worker. Local workers bypass it. |
+| `TURN_PROXY_URL` | `string` | `""` | Proxy for the Cloudflare TURN credential API only; relay media is unaffected. |
+| `DATABASE_PROXY_URL` | `string` | `""` | Proxy for a remote PostgreSQL connection only. Ignored for SQLite/local Postgres; native `db:*` tooling bypasses it. Restart required. |
 | `REMOTE_CHANNEL_TICK_MODE` | `boolean` | `false` | When `true`, background poll loops stay off so a serverless host can sleep. |
 | `REMOTE_CHANNEL_CRON_SECRET` | `string` | *(Auto-generated)* | Shared secret for the tick endpoint. |
 | `REMOTE_CHANNEL_POLL_INTERVAL_MS` | `integer` | `5000` | How often the poller checks enabled Remote Channel sources (`1000`-`900000`). |
@@ -110,6 +114,7 @@ nano .env
 | `CALL_SCREEN_SHARE` | `boolean` | `true` | Enable or disable screen sharing in calls. |
 | `CALL_TURN` | `boolean` | `true` | Use the configured TURN server for calls. When off, calls use STUN only. |
 | `CALL_MAX_DURATION` | `integer` | `0` | Automatically end connected calls after this many minutes (1–1440). `0` disables the limit. |
+| `SECRET_CHAT` | `boolean` | `true` | Enable or disable starting new secret chats. |
 | `TURN_STUN_URL` | `string` | `stun:stun.l.google.com:19302` | STUN server URL for WebRTC peer-to-peer connection discovery. |
 | `TURN_URL` | `string` | `""` | Optional TURN relay server URL for environments behind symmetric NATs or restrictive firewalls. |
 | `TURN_USERNAME` | `string` | `""` | TURN authentication username. |

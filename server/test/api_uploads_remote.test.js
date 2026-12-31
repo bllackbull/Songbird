@@ -100,6 +100,12 @@ describe("Remote Uploads & File Management Routes", () => {
           createMessageFiles: createMessageFilesMock,
           findMessageFileById: (id) =>
             filesStore.find((f) => String(f.id) === String(id)) || null,
+          findMessageById: () => ({
+            id: "c0c0c0c0-d1d1-4e2e-af3f-060606060606",
+            chat_id: "d0d0d0d0-e1e1-4f2f-b040-171717171717",
+          }),
+          isMember: () => true,
+          findChatById: () => ({ id: "d0d0d0d0-e1e1-4f2f-b040-171717171717", type: "dm" }),
           adminGetRow: (sql, params) => {
             if (sql.includes("chat_message_files")) {
               return filesStore[filesStore.length - 1] || null;

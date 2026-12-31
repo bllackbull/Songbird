@@ -394,6 +394,91 @@ export function FilterDropdown({ value, onChange, options, icon: Icon = Filter }
   );
 }
 
+export function NumberInput({ value, onChange, min, max, disabled = false, ariaLabel }) {
+  const num = Number(value) || 0;
+
+  const step = (delta) => {
+    const next = Math.trunc(num + delta);
+    const lo = min !== undefined ? Math.max(min, next) : next;
+    const hi = max !== undefined ? Math.min(max, lo) : lo;
+    onChange(String(hi));
+  };
+
+  // If the field is emptied and blurred, refill it with a sane minimum
+  // instead of leaving it blank.
+  const handleBlur = () => {
+    if (String(value ?? "").trim() !== "") return;
+    const fallback = min !== undefined ? min : 1;
+    onChange(String(fallback));
+  };
+
+  return (
+    <div
+      className={`inline-flex shrink-0 items-center overflow-hidden rounded-xl border transition ${
+        disabled
+          ? "border-slate-200 bg-slate-100 opacity-40 dark:border-slate-700 dark:bg-slate-900/40"
+          : "border-emerald-200 bg-white dark:border-emerald-500/30 dark:bg-slate-900/50"
+      }`}
+      style={{ width: "clamp(3.25rem, 20vw + 0.5rem, 9rem)" }}
+    >
+      <button
+        type="button"
+        disabled={disabled || (min !== undefined && num <= min)}
+        onClick={() => step(-1)}
+        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
+        aria-label="Decrease"
+      >
+        <span className="select-none text-sm font-bold leading-none">−</span>
+      </button>
+      <input
+        type="number"
+        value={value}
+        min={min}
+        max={max}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={handleBlur}
+        aria-label={ariaLabel}
+        className="min-w-0 flex-1 border-0 bg-transparent px-0 py-1.5 text-center font-semibold text-slate-700 outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:text-slate-200"
+        style={{ fontSize: "clamp(0.625rem, 1.5vw + 0.2rem, 0.8125rem)" }}
+      />
+      <button
+        type="button"
+        disabled={disabled || (max !== undefined && num >= max)}
+        onClick={() => step(1)}
+        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
+        aria-label="Increase"
+      >
+        <span className="select-none text-sm font-bold leading-none">+</span>
+      </button>
+    </div>
+  );
+}
+
+
+export function Toggle({ checked, onChange, disabled = false, ariaLabel }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
+        disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+      } ${
+        checked
+          ? "justify-end bg-emerald-500"
+          : "justify-start bg-slate-300 dark:bg-slate-700"
+      }`}
+    >
+      <span className="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition" />
+    </button>
+  );
+}
+
+
 // ─── Modals ────────────────────────────────────────────────────────────────────
 
 export function Modal({ title, onClose, children, wide = false }) {
@@ -401,7 +486,7 @@ export function Modal({ title, onClose, children, wide = false }) {
   return createPortal(
     <div className="fixed inset-0 z-200 flex items-center justify-center bg-black/40 px-6 py-6"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`app-scroll relative w-full ${wide ? "max-w-lg" : "max-w-sm"} max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-emerald-100/70 bg-white shadow-xl dark:border-emerald-500/30 dark:bg-slate-950`}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`app-scroll relative w-full ${wide ? "max-w-lg" : "max-w-sm"} max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-emerald-100/70 bg-white shadow-xl dark:border-emerald-500/30 dark:bg-slate-950`}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-white/5">
           <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-200">{title}</h3>
           <button type="button" onClick={onClose}

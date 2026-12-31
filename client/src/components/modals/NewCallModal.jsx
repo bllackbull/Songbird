@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Close, LoaderCircle, PhoneCall } from "../../icons/lucide.js";
 import ForwardChatGridItem from "../forward/ForwardChatGridItem.jsx";
 import { useFocusTrap } from "../../hooks/useFocusTrap.js";
@@ -39,6 +40,7 @@ export default function NewCallModal({
   );
 
   if (!open) return null;
+  if (typeof document === "undefined") return null;
 
   const handleSubmit = async () => {
     if (!selectedChatId || submitting) return;
@@ -59,7 +61,7 @@ export default function NewCallModal({
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 py-6">
       <div
         ref={dialogRef}
@@ -133,6 +135,7 @@ export default function NewCallModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

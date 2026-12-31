@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ClockFading,
   Download,
@@ -338,8 +339,13 @@ export function FocusedMediaModal({
   const controlsHidden = zoomScale > 1.01;
   const controlsVisible = focusVisible && !controlsHidden;
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Media viewer"
       className={`fixed inset-0 z-200 transition-opacity duration-200 ${
         isDesktop ? "bg-black/80" : "bg-black"
       } ${focusVisible ? "opacity-100" : "opacity-0"}`}
@@ -666,6 +672,7 @@ export function FocusedMediaModal({
           </Tooltip>
         </div>
       ) : null}
-    </div>
+    </div>,
+    document.body,
   );
 }

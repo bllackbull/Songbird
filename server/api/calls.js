@@ -65,14 +65,14 @@ export function registerCallRoutes(app, deps) {
   app.post("/api/calls/start", async (req, res) => {
     const user = await requireUser(req, res);
     if (!user) return;
-    const { chatId, type } = req.body || {};
+    const { chatId, type, e2eeCommitment } = req.body || {};
     if (!callsEnabled()) {
       return res.status(403).json({ error: "Calls are disabled on this server" });
     }
     if (type === "video" && !videoCallsEnabled()) {
       return res.status(403).json({ error: "Video calls are disabled on this server" });
     }
-    const result = await callManager.startCall({ user, chatId, type });
+    const result = await callManager.startCall({ user, chatId, type, e2eeCommitment });
     if (result.error) {
       return res.status(result.status || 400).json({ error: result.error });
     }
@@ -83,8 +83,8 @@ export function registerCallRoutes(app, deps) {
   app.post("/api/calls/accept", async (req, res) => {
     const user = await requireUser(req, res);
     if (!user) return;
-    const { chatId } = req.body || {};
-    const result = await callManager.acceptCall({ user, chatId });
+    const { chatId, e2eePublicKey } = req.body || {};
+    const result = await callManager.acceptCall({ user, chatId, e2eePublicKey });
     if (result.error) {
       return res.status(result.status || 400).json({ error: result.error });
     }
@@ -119,12 +119,12 @@ export function registerCallRoutes(app, deps) {
   app.post("/api/calls/offer", async (req, res) => {
     const user = await requireUser(req, res);
     if (!user) return;
-    const { chatId, sdp } = req.body || {};
+    const { chatId, encrypted, e2eePublicKey } = req.body || {};
     const result = await callManager.relaySignal({
       user,
       chatId,
       signalType: "offer",
-      payload: { sdp },
+      payload: { encrypted, e2eePublicKey },
     });
     if (result.error) {
       return res.status(result.status || 400).json({ error: result.error });
@@ -136,12 +136,12 @@ export function registerCallRoutes(app, deps) {
   app.post("/api/calls/answer", async (req, res) => {
     const user = await requireUser(req, res);
     if (!user) return;
-    const { chatId, sdp } = req.body || {};
+    const { chatId, encrypted } = req.body || {};
     const result = await callManager.relaySignal({
       user,
       chatId,
       signalType: "answer",
-      payload: { sdp },
+      payload: { encrypted },
     });
     if (result.error) {
       return res.status(result.status || 400).json({ error: result.error });
@@ -153,12 +153,12 @@ export function registerCallRoutes(app, deps) {
   app.post("/api/calls/ice-candidate", async (req, res) => {
     const user = await requireUser(req, res);
     if (!user) return;
-    const { chatId, candidate } = req.body || {};
+    const { chatId, encrypted } = req.body || {};
     const result = await callManager.relaySignal({
       user,
       chatId,
       signalType: "ice-candidate",
-      payload: { candidate },
+      payload: { encrypted },
     });
     if (result.error) {
       return res.status(result.status || 400).json({ error: result.error });

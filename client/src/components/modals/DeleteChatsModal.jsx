@@ -9,6 +9,7 @@ export default function DeleteChatsModal({
   title = "Delete chats",
   setConfirmDeleteOpen,
   confirmDeleteChats,
+  isSecretChat = false,
 }) {
   const dialogRef = useRef(null);
   useFocusTrap(dialogRef, open);
@@ -32,9 +33,13 @@ export default function DeleteChatsModal({
           {title}
         </h3>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {count === 1
-            ? `Are you sure you want to delete this ${title === "Delete calls" ? "call entry" : "chat"}?`
-            : `Are you sure you want to delete these ${count} ${title === "Delete calls" ? "call entries" : "chats"}?`}
+          {isSecretChat
+            ? count === 1
+              ? "This secret chat will be destroyed for both sides, including its messages and local encryption keys. This cannot be undone."
+              : `These ${count} secret chats will be destroyed for both sides, including their messages and local encryption keys. This cannot be undone.`
+            : count === 1
+              ? `Are you sure you want to delete this ${title === "Delete calls" ? "call entry" : "chat"}?`
+              : `Are you sure you want to delete these ${count} ${title === "Delete calls" ? "call entries" : "chats"}?`}
         </p>
         <div className="mt-4 flex items-center justify-end gap-2">
           <button

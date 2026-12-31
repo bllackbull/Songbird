@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { Close } from "../../icons/lucide.js";
 import { useOverlayBack } from "../../hooks/chat/useOverlayBack.js";
 
@@ -10,12 +11,13 @@ export default function InstallGuideModal({
   // System back closes the guide instead of exiting.
   useOverlayBack(Boolean(open), onClose, "sbInstallGuideModal");
   if (!open) return null;
+  if (typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-6">
-      <div className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl dark:border-emerald-500/30 dark:bg-slate-950">
+      <div role="dialog" aria-modal="true" aria-labelledby="install-guide-modal-title" className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-2xl dark:border-emerald-500/30 dark:bg-slate-950">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-emerald-700 dark:text-emerald-200">
+          <h3 id="install-guide-modal-title" className="text-lg font-semibold text-emerald-700 dark:text-emerald-200">
             Install Songbird
           </h3>
           <button
@@ -93,6 +95,7 @@ export default function InstallGuideModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

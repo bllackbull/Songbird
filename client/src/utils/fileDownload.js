@@ -1,3 +1,5 @@
+import { saveSecretFile } from "./secretFileDownload.js";
+
 export const isCrossOriginUrl = (url) => {
   if (typeof window === "undefined" || !window.location) return false;
   try {
@@ -61,17 +63,26 @@ export const getMessageFileDownloadName = (file) =>
   ).trim() || "media";
 
 export const downloadMessageFile = async (file) => {
+  // Secret files must never hit their server URL directly: decrypt first.
+  if (file?._secretFile) return saveSecretFile(file);
   const url = getMessageFileDownloadUrl(file);
   if (!url) return false;
   return saveMedia(url, getMessageFileDownloadName(file));
 };
 
-export const downloadMessageFiles = (files = []) => {
+export const downloadMessageFiles = async (files = []) => {
   const list = Array.isArray(files) ? files.filter((file) => file?.url) : [];
-  list.forEach((file, index) => {
+  // Secret files decrypt sequentially (one fetch+decrypt at a time); plain
+  // files keep the existing staggered parallel save.
+  const plain = list.filter((file) => !file?._secretFile);
+  const secret = list.filter((file) => file?._secretFile);
+  plain.forEach((file, index) => {
     window.setTimeout(() => {
       void downloadMessageFile(file);
     }, index * 140);
   });
+  for (const file of secret) {
+    await downloadMessageFile(file);
+  }
   return list.length;
 };

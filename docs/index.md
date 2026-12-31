@@ -45,6 +45,10 @@ features:
     title: Voice & Video Calls
     details: Real-time peer-to-peer voice and video calling powered by WebRTC with low-latency signaling.
     link: /Voice-Video-Calls
+  - icon: 🔐
+    title: Secret Chats
+    details: Optional 1-on-1 end-to-end encrypted chats using browser Web Crypto with epoch re-keying and key verification.
+    link: /Secret-Chats
   - icon: 🩺
     title: Troubleshooting
     details: Diagnose DNS, network, push, and deployment issues with practical guides.

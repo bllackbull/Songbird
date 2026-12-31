@@ -189,11 +189,11 @@ export default function AdminUserModal({ mode = "edit", user = null, onClose, on
   return createPortal(
     <>
       <div className="fixed inset-0 z-140 flex items-center justify-center bg-black/40 px-6">
-        <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-emerald-100/70 bg-white shadow-xl dark:border-emerald-500/30 dark:bg-slate-950">
+        <div role="dialog" aria-modal="true" aria-labelledby="admin-user-modal-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-emerald-100/70 bg-white shadow-xl dark:border-emerald-500/30 dark:bg-slate-950">
 
           {/* Header */}
           <div className="flex items-center justify-between border-b border-emerald-100/70 px-6 py-5 dark:border-emerald-500/20">
-            <h3 className="text-lg font-semibold text-emerald-700 dark:text-emerald-200">
+            <h3 id="admin-user-modal-title" className="text-lg font-semibold text-emerald-700 dark:text-emerald-200">
               {creating ? "New user" : `Edit @${user.username}`}
             </h3>
             <button type="button" onClick={onClose}

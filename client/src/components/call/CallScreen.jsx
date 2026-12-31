@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Chat,
+  ArrowLeft,
   Mic,
   Video,
   Phone,
@@ -9,7 +9,6 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
-  Lock,
   Maximize,
   Minimize,
   ScreenShare,
@@ -27,6 +26,7 @@ import VerifiedBadge from "../common/VerifiedBadge.jsx";
 import { getAvatarInitials } from "../../utils/avatarInitials.js";
 import { hasPersian } from "../../utils/fontUtils.js";
 import { useMobileViewport } from "../../hooks/chat/useMobileViewport.js";
+import { emojisForFingerprint } from "../../crypto/callE2ee.js";
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60);
@@ -77,6 +77,7 @@ export const CallScreen = memo(function CallScreen({
   callPeer,
   callDuration,
   callQuality,
+  callFingerprint,
   isMuted,
   isCameraOff,
   cameraUnavailable = false,
@@ -106,6 +107,7 @@ export const CallScreen = memo(function CallScreen({
   onMinimizeChange,
 }) {
   const [internalMinimized, setInternalMinimized] = useState(false);
+  const [showEmojiInfo, setShowEmojiInfo] = useState(false);
   const minimized =
     controlledMinimized !== undefined ? controlledMinimized : internalMinimized;
   const setMinimized = useCallback(
@@ -151,6 +153,7 @@ export const CallScreen = memo(function CallScreen({
   const peerName = callPeer?.nickname || callPeer?.username || "Unknown";
   const peerInitials = getAvatarInitials(peerName);
   const peerColor = callPeer?.color || "#10b981";
+  const fingerprintEmojis = emojisForFingerprint(callFingerprint);
   const peerVerified = Boolean(callPeer?.verified ?? callPeer?.user_verified);
   const peerRole = callPeer?.role || callPeer?.user_role || null;
 
@@ -471,6 +474,17 @@ export const CallScreen = memo(function CallScreen({
     ? "opacity-40 cursor-not-allowed"
     : "cursor-pointer";
 
+  // Back button: minimize immediately; the PiP box's sb-pip-enter
+  // animation shrinks it from fullscreen size into the corner.
+  const handleBack = () => {
+    if (isEnding) return;
+    setShowEmojiInfo(false);
+    setRestoredFromPip(false);
+    setPipOriginStyle(undefined);
+    setPosition(null);
+    setMinimized(true);
+  };
+
   const endButton = (
     <button
       type="button"
@@ -484,19 +498,34 @@ export const CallScreen = memo(function CallScreen({
   );
   const secondaryControls = (
     <>
-      <button
-        type="button"
-        onClick={onToggleSpeaker}
-        disabled={isEnding}
-        className={`flex h-16 w-16 items-center justify-center rounded-full transition ${controlState} ${
-          isSpeakerOn
-            ? "bg-white/10 text-white hover:bg-white/20"
-            : "bg-white text-gray-500 hover:bg-white/90"
-        }`}
-        aria-label={isSpeakerOn ? "Turn speaker off" : "Turn speaker on"}
-      >
-        {isSpeakerOn ? <Volume2 size={26} /> : <VolumeX size={26} />}
-      </button>
+      {/* While the camera is open (and flipping is possible), the flip
+          button takes the speaker button's slot; opening the camera has
+          already forced speaker on in the hook. */}
+      {canFlipCamera && !isCameraOff ? (
+        <button
+          type="button"
+          onClick={onFlipCamera}
+          disabled={isEnding}
+          className={`flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 ${controlState}`}
+          aria-label="Flip camera"
+        >
+          <SwitchCamera size={26} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onToggleSpeaker}
+          disabled={isEnding}
+          className={`flex h-16 w-16 items-center justify-center rounded-full transition ${controlState} ${
+            isSpeakerOn
+              ? "bg-white/10 text-white hover:bg-white/20"
+              : "bg-white text-gray-500 hover:bg-white/90"
+          }`}
+          aria-label={isSpeakerOn ? "Turn speaker off" : "Turn speaker on"}
+        >
+          {isSpeakerOn ? <Volume2 size={26} /> : <VolumeX size={26} />}
+        </button>
+      )}
 
       <button
         type="button"
@@ -644,68 +673,58 @@ export const CallScreen = memo(function CallScreen({
           <audio ref={handleScreenAudioRef} autoPlay playsInline className="hidden" />
         ) : null}
 
-        {/* Secure badge - very top */}
-        <div className="absolute inset-x-0 top-0 z-30 flex justify-center pt-4">
-          <Tooltip label="Peer-to-peer encrypted">
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
-              <Lock size={12} />
-              Secure
-            </span>
-          </Tooltip>
+        {/* E2EE verification emojis - very top; click for details */}
+        <div className="pointer-events-none absolute inset-x-0 top-[18px] z-30 flex h-9 items-center justify-center">
+          {fingerprintEmojis.length ? (
+            <div className="pointer-events-auto relative">
+              <button
+                type="button"
+                onClick={() => setShowEmojiInfo((v) => !v)}
+                aria-expanded={showEmojiInfo}
+                aria-label="Verify end-to-end encryption"
+                className="flex items-center gap-1 rounded-full px-2 py-1 text-xl leading-none transition hover:bg-white/10"
+              >
+                {fingerprintEmojis.map((emoji, i) => (
+                  <span key={i} aria-hidden="true">{emoji}</span>
+                ))}
+              </button>
+              {showEmojiInfo ? (
+                <div
+                  role="tooltip"
+                  className="absolute left-1/2 top-full z-50 mt-2 w-64 -translate-x-1/2 rounded-xl border border-white/15 bg-slate-900/95 p-3 text-center text-xs leading-relaxed text-white shadow-xl"
+                >
+                  This call is end-to-end encrypted. Compare the four emojis
+                  above with what {peerName} sees — if they match, no one in
+                  the middle can listen in.
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Top section - peer info */}
         {callState === "connected" ? (
-          <div className="relative z-20 flex w-full shrink-0 items-center justify-between px-10 sm:px-14 pb-6 pt-14">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <Avatar
-                src={callPeer?.avatar || ""}
-                alt={peerName}
-                name={peerName}
-                color={peerColor}
-                initials={peerInitials}
-                className="h-14 w-14 shrink-0 text-lg shadow-xl"
-              />
-              <div className="flex min-w-0 flex-col">
-                <div className="flex min-w-0 items-center gap-0.5">
-                  <h2
-                    className={`truncate text-lg font-semibold text-white ${
-                      hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
-                    }`}
-                    dir="auto"
-                  >
-                    {peerName}
-                  </h2>
-                  {Boolean(peerVerified) && <VerifiedBadge size={16} />}
-                  <UserRoleBadge role={peerRole} size={16} />
-                </div>
-                <p
-                  className={`mt-0.5 flex items-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
-                >
-                  {isEnding ? null : <SignalIndicator quality={callQuality} />}
-                  {stateLabel}
-                </p>
-              </div>
-            </div>
-            <Tooltip label="Back to chats">
+          // Spacer preserving the original header height (pt-14 + h-14 + pb-6)
+          // so the video stage below keeps its exact previous size. The peer
+          // avatar/name/status render centered inside the stage instead.
+          <div className="relative z-20 h-[136px] w-full shrink-0">
+            <Tooltip
+              label="Back to chats"
+              className="absolute left-6 top-[18px] z-30"
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setRestoredFromPip(false);
-                  setPipOriginStyle(undefined);
-                  setPosition(null);
-                  setMinimized(true);
-                }}
+                onClick={handleBack}
                 disabled={isEnding}
-                className={`ml-3 flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-transparent text-white/90 transition hover:bg-white/10 hover:text-white ${controlState}`}
-                aria-label="Chat"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-white/90 transition hover:bg-white/10 hover:text-white ${controlState}`}
+                aria-label="Back to chats"
               >
-                <Chat size={26} />
+                <ArrowLeft size={20} />
               </button>
             </Tooltip>
           </div>
         ) : (
-        <div className="relative z-20 flex shrink-0 flex-col items-center pt-14">
+        <div className="relative z-20 flex flex-1 flex-col items-center justify-center px-6 pt-[54px]">
           <Avatar
             src={callPeer?.avatar || ""}
             alt={peerName}
@@ -745,6 +764,38 @@ export const CallScreen = memo(function CallScreen({
             isStageFullscreen ? "bg-black" : "rounded-2xl"
           }`}
         >
+          {/* Peer identity centered in the stage area; the remote video
+              element below paints over it when video is on. */}
+          {!remoteOn ? (
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-6">
+              <Avatar
+                src={callPeer?.avatar || ""}
+                alt={peerName}
+                name={peerName}
+                color={peerColor}
+                initials={peerInitials}
+                className="h-24 w-24 text-2xl shadow-xl"
+              />
+              <div className="mt-4 flex max-w-[20rem] items-center justify-center gap-0.5 px-4 min-w-0">
+                <h2
+                  className={`max-w-[20rem] truncate text-xl font-semibold text-white ${
+                    hasPersian(peerName) ? "font-fa sb-fa-baseline-fix" : ""
+                  }`}
+                  dir="auto"
+                >
+                  {peerName}
+                </h2>
+                {Boolean(peerVerified) && <VerifiedBadge size={18} />}
+                <UserRoleBadge role={peerRole} size={18} />
+              </div>
+              <p
+                className={`mt-1.5 flex items-center justify-center gap-1.5 text-sm font-medium ${stateLabelColor}`}
+              >
+                {isEnding ? null : <SignalIndicator quality={callQuality} />}
+                {stateLabel}
+              </p>
+            </div>
+          ) : null}
           <video
             ref={handleRemoteVideoRef}
             autoPlay
@@ -765,7 +816,7 @@ export const CallScreen = memo(function CallScreen({
                 : bothOn
                   ? `absolute bottom-4 right-4 z-10 overflow-hidden rounded-xl border-2 border-white/20 shadow-lg ${pipSizing}`
                   : localOn
-                    ? "absolute inset-0 h-full w-full rounded-2xl"
+                    ? "absolute inset-0 z-20 h-full w-full rounded-2xl"
                     : "hidden"
             }
             style={{ aspectRatio: `${localAspect}` }}
@@ -782,16 +833,6 @@ export const CallScreen = memo(function CallScreen({
                   : "h-full w-full rounded-2xl object-contain"
               }
             />
-            {canFlipCamera && !isStageFullscreen ? (
-              <button
-                type="button"
-                onClick={onFlipCamera}
-                className="pointer-events-auto absolute right-3 top-3 z-10 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
-                aria-label="Flip camera"
-              >
-                <SwitchCamera size={20} />
-              </button>
-            ) : null}
           </div>
           {canFullscreenShare ? (
             // Matches the letterboxed picture so the button sits on its corner.
@@ -839,12 +880,8 @@ export const CallScreen = memo(function CallScreen({
         </div>
       ) : null}
 
-      {/* Controls */}
-      <div
-        className={`relative z-20 flex shrink-0 flex-col items-center gap-6 ${
-          callState === "connected" ? "pb-8 pt-6" : "pb-48 md:pb-12"
-        }`}
-      >
+      {/* Controls — same bottom row in every state */}
+      <div className="relative z-20 flex shrink-0 flex-col items-center gap-6 pb-8 pt-6">
         {/* Incoming call: accept + reject with wide gap */}
         {callState === "ringing" ? (
           <div className="flex items-center gap-24">

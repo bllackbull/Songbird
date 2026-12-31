@@ -64,6 +64,8 @@
     "knex": "^3.3.0",
     "multer": "^2.5.0",
     "pg": "^8.23.1",
+    "pg-connection-string": "^2.14.0",
+    "socks": "^2.8.8",
     "sql.js": "^1.17.0",
     "telegram": "^2.26.22",
     "undici": "^8.14.0",

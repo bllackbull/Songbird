@@ -4,6 +4,7 @@
 import dgram from "node:dgram";
 import net from "node:net";
 import crypto from "node:crypto";
+import { fetchViaProxy } from "./outboundProxy.js";
 
 export const TURN_PROBE_TIMEOUT_MS = 3000;
 
@@ -101,7 +102,7 @@ export async function checkTurnHealth(env = process.env, fetchImpl = null) {
   if (env.TURN_TOKEN_ID && env.TURN_API_TOKEN) {
     const started = Date.now();
     try {
-      const res = await (fetchImpl || fetch)(
+      const res = await (fetchImpl || ((u, o) => fetchViaProxy("turnApi", u, o)))(
         `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_TOKEN_ID}/credentials/generate-ice-servers`,
         {
           method: "POST",

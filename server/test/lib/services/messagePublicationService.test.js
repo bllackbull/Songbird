@@ -21,6 +21,10 @@ describe("messagePublicationService", () => {
         id: MSG_ID_100,
         deduped: false,
       })),
+      createMessage: vi.fn(
+        (chatId, userId, body, replyTo, expiresAt, clientRequestId) => MSG_ID_100,
+      ),
+      findMessageIdByClientRequestId: vi.fn(() => null),
       createMessageFiles: vi.fn(),
       editMessage: vi.fn(),
       findMessageById: vi.fn(),
@@ -60,6 +64,62 @@ describe("messagePublicationService", () => {
     );
     expect(res.sseEvents.length).toBe(1);
     expect(res.pushRecipients).toContain(BOB_ID);
+  });
+
+  test("publishTextMessage trims clientRequestId on the secret-chat path", async () => {
+    const db = createMockDb();
+    const service = createMessagePublicationService(db);
+
+    const res = await service.publishTextMessage({
+      chatId: CHAT_ID_1,
+      userId: ALICE_ID,
+      body: "ciphertext",
+      clientRequestId: "  request-1  ",
+      skipStorageEncryption: true,
+      username: "alice",
+    });
+
+    expect(db.findMessageIdByClientRequestId).toHaveBeenCalledWith(
+      CHAT_ID_1,
+      ALICE_ID,
+      "request-1",
+    );
+    expect(db.createMessage).toHaveBeenCalledWith(
+      CHAT_ID_1,
+      ALICE_ID,
+      "ciphertext",
+      null,
+      null,
+      "request-1",
+      { skipStorageEncryption: true },
+    );
+    expect(res.deduped).toBe(false);
+    expect(res.messageId).toBe(MSG_ID_100);
+  });
+
+  test("publishTextMessage treats whitespace-only clientRequestId as absent on the secret-chat path", async () => {
+    const db = createMockDb();
+    const service = createMessagePublicationService(db);
+
+    await service.publishTextMessage({
+      chatId: CHAT_ID_1,
+      userId: ALICE_ID,
+      body: "ciphertext",
+      clientRequestId: "   ",
+      skipStorageEncryption: true,
+      username: "alice",
+    });
+
+    expect(db.findMessageIdByClientRequestId).not.toHaveBeenCalled();
+    expect(db.createMessage).toHaveBeenCalledWith(
+      CHAT_ID_1,
+      ALICE_ID,
+      "ciphertext",
+      null,
+      null,
+      null,
+      { skipStorageEncryption: true },
+    );
   });
 
   test("publishTextMessage marks as read for saved chat", () => {

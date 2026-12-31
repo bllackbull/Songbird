@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import logo from './assets/songbird-logo.svg'
+import chatPatternDark from './assets/chat-pattern/chat-pattern-dark.svg'
+import chatPatternLight from './assets/chat-pattern/chat-pattern-light.svg'
 import { APP_CONFIG, setMessageMaxChars } from './settings/appConfig.js'
 import { fetchAppInfo } from './api/appMetaApi.js'
 import { setNameLimits } from './utils/nameLimits.js'
@@ -13,6 +15,7 @@ import {
   clearSavedSessionUser,
   fetchSessionUser,
 } from './utils/sessionStorage.js'
+import { consumeOpenChatUrlParam } from './utils/chatPageConstants.js'
 
 const API_BASE = ''
 const AUTH_REDIRECT_KEY = 'songbird-auth-redirect'
@@ -147,7 +150,11 @@ export default function App() {
     if (stored === 'dark') return true
     return resolveAutoThemeIsDark()
   })
-  const [route, setRoute] = useState(() => getRoute(window.location.pathname))
+  const [route, setRoute] = useState(() => {
+    // Before ChatPage mounts, so its OPEN_CHAT_ID_KEY restore picks it up.
+    consumeOpenChatUrlParam()
+    return getRoute(window.location.pathname)
+  })
   const [inviteToken, setInviteToken] = useState(() =>
     getInviteToken(window.location.pathname),
   )
@@ -741,6 +748,7 @@ export default function App() {
           callsEnabled: data?.callsEnabled,
           videoCallsEnabled: data?.videoCallsEnabled,
           screenShareEnabled: data?.screenShareEnabled,
+          secretChatEnabled: data?.secretChatEnabled,
         })
       })
       .catch(() => {
@@ -915,6 +923,9 @@ export default function App() {
     ? {
         minHeight: 'calc(100dvh - var(--install-bar-height, 0px))',
         height: 'calc(100dvh - var(--install-bar-height, 0px))',
+        backgroundImage: `url("${isDark ? chatPatternDark : chatPatternLight}")`,
+        backgroundSize: '512px 512px',
+        backgroundRepeat: 'repeat',
       }
     : undefined
   const authContentStyle = isAuthRoute
@@ -978,7 +989,6 @@ export default function App() {
         {isAuthRoute ? (
           <>
             <div className="pointer-events-none fixed -top-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-emerald-400/30 blur-[130px]" />
-            <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 translate-x-1/3 rounded-full bg-lime-400/40 blur-[120px]" />
           </>
         ) : null}
 

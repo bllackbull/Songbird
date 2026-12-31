@@ -3,6 +3,11 @@ import { Download, File, Pause, Play, WifiOff } from "../../../icons/lucide.js";
 import { CHAT_PAGE_CONFIG } from "../../../settings/chatPageConfig.js";
 import { CACHE_STORES } from "../../../utils/cacheDb.js";
 import { canUseIdb, readIdbCache, writeIdbCache } from "../../../utils/chatCache.js";
+import {
+  decryptSecretFileObjectUrl,
+  releaseSecretFileObjectUrl,
+  saveSecretFile,
+} from "../../../utils/secretFileDownload.js";
 import { isCrossOriginUrl, saveMedia } from "../../../utils/fileDownload.js";
 
 const VOICE_WAVEFORM_CACHE_KEY = "voice-waveform-cache-v1";
@@ -259,13 +264,203 @@ const loadAudioWaveform = async (
   }
 };
 
+// Preview/save for one secret (E2EE) file. Fetches ciphertext, decrypts with
+// the per-file descriptor and renders only from the minted blob: URL — the
+// server URL of a secret file never reaches img/video/audio/anchor.
+const SecretFilePreview = ({ file, unavailable, openFocusMedia }) => {
+  const [objectUrl, setObjectUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let isActive = true;
+    if (unavailable || !file?._secretFile) {
+      setObjectUrl("");
+      setFailed(true);
+      return () => {};
+    }
+    setFailed(false);
+    setObjectUrl("");
+    decryptSecretFileObjectUrl(file).then((url) => {
+      if (!isActive) return;
+      if (!url) {
+        setFailed(true);
+        return;
+      }
+      setObjectUrl(url);
+    });
+    return () => {
+      isActive = false;
+      releaseSecretFileObjectUrl(file);
+    };
+  }, [file, unavailable]);
+
+  const handleSave = useCallback(() => {
+    void saveSecretFile(file);
+  }, [file]);
+
+  const mimeType = String(file?.mimeType || "").toLowerCase();
+  // Send intent rides in `kind` (media/document/voice): a photo sent as a
+  // document stays a download chip even though its MIME is image/*.
+  const isDocumentKind = String(file?.kind || "").toLowerCase() === "document";
+  const isPlayableImage =
+    objectUrl && !isDocumentKind && mimeType.startsWith("image/");
+  // Container heuristics: browsers cannot play raw Matroska/AVI. Unplayable
+  // MIME falls to the download chip without mounting a <video> at all; a
+  // playable-typed video that still fails decode falls back via onError.
+  const isPlayableVideo =
+    objectUrl &&
+    !isDocumentKind &&
+    mimeType.startsWith("video/") &&
+    !/x-matroska|avi|quicktime-format/.test(mimeType);
+  const isPlayableAudio = objectUrl && mimeType.startsWith("audio/");
+  // Same icon swap as the normal document chip: file at rest, download on hover.
+  const fileIconSwap = (
+    <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
+      <File
+        size={18}
+        className="absolute text-emerald-600 transition-opacity duration-150 group-hover:opacity-0 dark:text-emerald-300"
+      />
+      <Download
+        size={18}
+        className="absolute text-emerald-600 opacity-0 transition-opacity duration-150 group-hover:opacity-100 dark:text-emerald-300"
+      />
+    </span>
+  );
+
+  if (!objectUrl) {
+    // Loading ("Decrypting..."), then unavailable/failed: chip with download
+    // affordance per DESIGN.md states; unplayable-after-decrypt stays here too.
+    return (
+      <button
+        type="button"
+        onClick={failed ? handleSave : undefined}
+        className="group inline-flex w-full min-w-0 max-w-full items-center gap-2 rounded-xl border border-emerald-200/70 bg-white/70 px-3 py-2.5 text-xs text-slate-700 transition hover:border-emerald-300 hover:bg-white hover:shadow-[0_0_16px_rgba(16,185,129,0.18)] dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:hover:bg-slate-900/70 dark:hover:shadow-[0_0_16px_rgba(16,185,129,0.14)]"
+        aria-label={`Download ${file?.name || "file"}`}
+        data-testid="secret-file-unavailable"
+      >
+        {fileIconSwap}
+        <span className="min-w-0 flex-1 text-left">
+          <span className="block truncate" dir="auto">
+            {file?.name || "file"}
+          </span>
+          <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+            {failed ? "Media unavailable — tap to download" : "Decrypting..."}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  if (isPlayableImage) {
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          openFocusMedia?.({
+            url: objectUrl,
+            downloadUrl: objectUrl,
+            name: file?.name || "media",
+            type: "image",
+            width: file?.width,
+            height: file?.height,
+            expiresAt: file?.expiresAt || null,
+          })
+        }
+        className="relative block w-full overflow-hidden rounded-xl border border-emerald-200/70 bg-white/70 p-0 leading-none dark:border-emerald-500/30 dark:bg-slate-900/50"
+      >
+        <img
+          src={objectUrl}
+          alt={file?.name || "image"}
+          className="block h-auto max-h-72 w-full max-w-full"
+        />
+      </button>
+    );
+  }
+
+  if (isPlayableVideo) {
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          openFocusMedia?.({
+            url: objectUrl,
+            downloadUrl: objectUrl,
+            name: file?.name || "media",
+            type: "video",
+            width: file?.width,
+            height: file?.height,
+            poster: null,
+            expiresAt: file?.expiresAt || null,
+          })
+        }
+        className="relative block w-full overflow-hidden rounded-xl border border-emerald-200/70 bg-black/60 p-0 leading-none dark:border-emerald-500/30"
+        aria-label={`Open video ${file?.name || ""}`.trim()}
+      >
+        <video
+          src={objectUrl}
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => {
+            // Codec unsupported in this browser: fall back to download-only.
+            setObjectUrl("");
+            setFailed(true);
+          }}
+          className="block h-auto max-h-72 w-full max-w-full"
+        />
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-black/45 text-white">
+            <Play size={18} className="translate-x-px" />
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  if (isPlayableAudio) {
+    // Existing voice player (waveform/duration/resume) fed the decrypted
+    // blob: URL via prop; the server URL never reaches the chip.
+    return <VoiceMessageChip file={file} decryptedUrl={objectUrl} />;
+  }
+
+  // Decrypted but not browser-playable (e.g. .mkv): download affordance.
+  return (
+    <button
+      type="button"
+      onClick={handleSave}
+      className="group inline-flex w-full min-w-0 max-w-full items-center gap-2 rounded-xl border border-emerald-200/70 bg-white/70 px-3 py-2.5 text-xs text-slate-700 transition hover:border-emerald-300 hover:bg-white hover:shadow-[0_0_16px_rgba(16,185,129,0.18)] dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:hover:bg-slate-900/70 dark:hover:shadow-[0_0_16px_rgba(16,185,129,0.14)]"
+      aria-label={`Download ${file?.name || "file"}`}
+    >
+      {fileIconSwap}
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate" dir="auto">
+          {file?.name || "file"}
+        </span>
+        <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+          {formatFileSizeShort(file.sizeBytes)}
+        </span>
+      </span>
+    </button>
+  );
+};
+
+const formatFileSizeShort = (sizeBytes) => {
+  const bytes = Number(sizeBytes || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+};
+
 const VoiceMessageChip = memo(
-  ({ file }) => {
+  ({ file, decryptedUrl }) => {
     const serverUrl =
       file?.url && !String(file.url).startsWith("blob:")
         ? String(file.url)
         : "";
-    const audioUrl = serverUrl || String(file?._localUrl || file?.url || "");
+    // Secret files: the decrypted blob: URL rides in as a prop; the server
+    // URL never reaches the chip's audio element.
+    const audioUrl = decryptedUrl || serverUrl || String(file?._localUrl || file?.url || "");
+    const canPlay = Boolean(audioUrl);
     const audioRef = useRef(null);
     const stableSrcRef = useRef(audioUrl);
     const [stableSrc, setStableSrc] = useState(audioUrl);
@@ -332,12 +527,12 @@ const VoiceMessageChip = memo(
         fileSizeBytes <= VOICE_WAVEFORM_MAX_DECODE_BYTES);
 
     const ensureWaveform = () => {
-      if (!serverUrl) return;
+      if (!audioUrl) return;
       if (VOICE_WAVEFORM_CACHE.has(cacheKey)) return;
       if (VOICE_WAVEFORM_PROMISES.has(cacheKey)) return;
       if (!canDecodeWaveform) return;
       const targetBars = getTargetBars(duration);
-      const promise = loadAudioWaveform(serverUrl, cacheKey, targetBars, {
+      const promise = loadAudioWaveform(audioUrl, cacheKey, targetBars, {
         sizeBytes: fileSizeBytes,
         durationSeconds: fileDuration || duration || 0,
       }).then((loaded) => {
@@ -675,7 +870,7 @@ const VoiceMessageChip = memo(
 
     const togglePlay = () => {
       const audio = getOrCreateAudio();
-      if (!audio || !serverUrl) return;
+      if (!audio || !audioUrl) return;
       if (isPlaying || isStarting) {
         playRequestTokenRef.current += 1;
         playInFlightRef.current = false;
@@ -790,7 +985,6 @@ const VoiceMessageChip = memo(
     // persisted position here instead of the ref to stay render-safe.
     const hasProgressPosition =
       progress > 0 || Number(VOICE_AUDIO_POSITIONS.get(cacheKey) || 0) > 0;
-    const canPlay = Boolean(serverUrl);
     const waveformMaxHeight = 32;
     return (
       <div className="inline-flex w-max max-w-full items-center gap-2 rounded-xl border border-emerald-200/70 bg-white px-3 py-2 text-xs text-slate-900 transition hover:border-emerald-300 hover:bg-white/90 hover:shadow-[0_0_16px_rgba(16,185,129,0.18)] dark:border-emerald-500/30 dark:bg-slate-900/50 dark:text-slate-200 dark:hover:bg-slate-900/70 dark:hover:shadow-[0_0_16px_rgba(16,185,129,0.14)]">
@@ -855,7 +1049,8 @@ const VoiceMessageChip = memo(
       prevFile.mimeType === nextFile.mimeType &&
       prevFile.name === nextFile.name &&
       prevFile.durationSeconds === nextFile.durationSeconds &&
-      prevFile.sizeBytes === nextFile.sizeBytes
+      prevFile.sizeBytes === nextFile.sizeBytes &&
+      prev.decryptedUrl === next.decryptedUrl
     );
   },
 );
@@ -878,6 +1073,7 @@ export function MessageFiles({
   onMessageMediaLoaded,
   handleVideoThumbLoadedMetadata,
   getFileRenderType,
+  isSecretChat = false,
 }) {
   const resolveFileRenderType = useMemo(
     () => getFileRenderType || (() => "document"),
@@ -1147,6 +1343,23 @@ export function MessageFiles({
         const isImage = renderType === "image";
         const isVideo = renderType === "video";
         const isAudio = renderType === "audio";
+        // Secret (E2EE) files branch before any media/anchor rendering: only
+        // the decrypted blob: URL may reach img/video/audio/anchor. Files in a
+        // secret message without a descriptor are unavailable (never the raw
+        // server URL).
+        const isSecretFile = Boolean(
+          file?._secretFile || (isSecretChat && !file?._localUrl && file?.url && file?.id && !String(file.url).startsWith("blob:")),
+        );
+        if (isSecretFile) {
+          return (
+            <SecretFilePreview
+              key={getStableFileKey(file)}
+              file={file}
+              unavailable={!file?._secretFile}
+              openFocusMedia={openFocusMedia}
+            />
+          );
+        }
         const videoUrl = String(file?.url || "");
         const isTranscodedOutput = videoUrl.includes("-h264-");
         const isProcessingVideo =

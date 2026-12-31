@@ -4,6 +4,29 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { parse as parsePgConnectionString } from "pg-connection-string";
+import { startPgProxyRelay } from "../lib/pgProxy.js";
+
+// Injected by server/index.js once settings are importable (avoids a
+// knex → appSettings → knex import cycle). Called per relay connection as
+// resolver(targetUrl) → proxy URL string | null.
+let databaseProxyResolver = null;
+export function setDatabaseProxyResolver(fn) {
+  databaseProxyResolver = typeof fn === "function" ? fn : null;
+}
+
+function isLoopbackOrInternalHost(host) {
+  // Mirror of outboundProxy.isBypassHost (kept local to avoid the
+  // knex → appSettings import cycle): loopback, dotless compose names,
+  // *.internal/*.local, RFC1918 and link-local targets connect directly.
+  const h = String(host || "").trim().toLowerCase();
+  if (!h) return true;
+  if (h === "localhost" || h === "::1" || !h.includes(".")) return true;
+  if (h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.")) return true;
+  if (h.endsWith(".internal") || h.endsWith(".local")) return true;
+  const m172 = /^172\.(\d{1,3})\./.exec(h);
+  return Boolean(m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31);
+}
 
 // node-pg returns BIGINT (int8) columns as strings by default, but "0" is
 // truthy in JS, which breaks flag checks (e.g. users.banned, users.verified)
@@ -48,9 +71,44 @@ export function createKnexInstance() {
           : false,
     };
 
+    // Remote Postgres goes through a loopback relay (lib/pgProxy.js) that
+    // resolves the database proxy per connection. Local targets and the
+    // no-resolver case keep the exact existing connection path.
+    let effectiveConnection = connection;
+    if (connection) {
+      const parsed = typeof connection === "string"
+        ? parsePgConnectionString(connection)
+        : connection;
+      const targetHost = String(parsed.host || "");
+      const targetPort = Number(parsed.port) || 5432;
+      if (!isLoopbackOrInternalHost(targetHost)) {
+        const relayPort = Number(process.env.DATABASE_PROXY_RELAY_PORT) || 15433;
+        startPgProxyRelay(
+          () => (databaseProxyResolver
+            ? databaseProxyResolver(`postgres://${targetHost}:${targetPort}`)
+            : null),
+          targetHost,
+          targetPort,
+          relayPort,
+        );
+        // The relay is raw TCP, so pg's TLS handshake is end-to-end with
+        // the remote host: pin servername to it or pg validates the remote
+        // cert (e.g. Neon) against 127.0.0.1 and fails altname checks.
+        const withServername = (ssl) =>
+          !ssl
+            ? ssl
+            : typeof ssl === "object"
+              ? { ...ssl, servername: targetHost }
+              : { servername: targetHost };
+        effectiveConnection = typeof connection === "string"
+          ? { ...parsed, host: "127.0.0.1", port: relayPort, ssl: withServername(parsed.ssl) }
+          : { ...connection, host: "127.0.0.1", port: relayPort, ssl: withServername(connection.ssl) };
+      }
+    }
+
     return knex({
       client: "pg",
-      connection,
+      connection: effectiveConnection,
       pool: {
         min: Number(process.env.DB_POOL_MIN || 2),
         max: Number(process.env.DB_POOL_MAX || 10),

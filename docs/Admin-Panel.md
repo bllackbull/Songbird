@@ -28,6 +28,7 @@ There are two primary ways to grant an account **owner** or **admin** privileges
   # Select "Create user" or "Edit user"
   # Follow prompts and select either "owner" or "admin" role
   ```
+
   :::info You can also use [database commands](./Database-Commands.md) if you prefer:
 
    ```bash
@@ -38,6 +39,7 @@ There are two primary ways to grant an account **owner** or **admin** privileges
    npm run db:user:edit
    # Follow prompts and select either "owner" or "admin" role
    ```
+
   :::
 
 2. Log in to your Songbird instance with the promoted account.
@@ -55,8 +57,10 @@ For deployments on PaaS providers (such as Render, Railway, or Fly.io) or contai
 5. Click **Claim Privileges**.
 
 :::info Privilege Promotion Rules
+
 - **First Claim (Owner)**: If no user currently holds the **owner** role, the claiming user is promoted to **owner**.
 - **Subsequent Claims (Admin)**: If an owner already exists, claiming privileges promotes the user to **admin**.
+
 :::
 
 :::warning HTTPS Required
@@ -108,11 +112,17 @@ Manage DMs, groups, and channels:
 
 ## Services Tab
 
-Health cards for backend services (Media worker, Telegram connection, Storage driver):
+One row per service, showing status in the State column, latency and health-check results in the Health column, and the effective outbound proxy.
 
-- **Media worker**: worker reachability and queue status.
-- **Telegram connection**: Telegram account connection status for remote channels with a setup feature to establish the connection.
-- **Storage**: active storage driver status.
+### Proxies
+
+Every service can set its own proxy URL. Resolution is implicit: a service's own URL when set (**Custom**), otherwise the global proxy at the top of the tab when set and enabled (**Global**), otherwise a direct connection. The Telegram row holds the MTProto proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted.
+
+:::warning Proxy edits
+
+Telegram, Push, Storage, Database and the global proxy edits only take effect after a server restart.
+
+:::
 
 ## Settings Tab
 
@@ -162,7 +172,6 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 
 - Presigned URL expiry in seconds — restart required
 - Auto-configure bucket CORS — restart required
-- External media worker URL (nullable, live)
 - Worker fallback timeout in ms (live)
 
 #### Realtime (restart required)
@@ -178,18 +187,15 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 - Tick mode
 - Polling and queue configuration
 
-#### Proxies
-
-- Push notification proxy URL (nullable) — restart required
-- Object storage proxy URL (nullable) — restart required
-- Telegram proxy URL (nullable) — restart required
-- Songbird server-to-server proxy URL (nullable, live)
-
 #### Calls
 
 - Calls master toggle (live)
 - Video calls toggle (live)
 - Max call duration in minutes (0 = unlimited) — restart required
+
+#### Secret Chats
+
+- Secret chats feature enabled (live) — allows users to start new end-to-end encrypted secret chats. Turning it off blocks new secret chats.
 
 #### Secrets (owner-only)
 
@@ -215,6 +221,7 @@ Database-backed logs of admin actions:
 - System actions
 
 Each entry includes:
+
 - Timestamp
 - Actor (who performed the action)
 - Action type and description
@@ -223,6 +230,7 @@ Each entry includes:
 ### System Logs
 
 Aggregated logs from multiple sources:
+
 - Systemd journal (if running via systemd)
 - Direct log files
 
@@ -232,32 +240,38 @@ Perform system administration tasks:
 
 ### Database Operations
 
-**Backup**
+#### Backup
+
 - Download a timestamped engine-native database backup
 - SQLite downloads a `.db` file; PostgreSQL downloads a native `.dump` archive created with `pg_dump`
 
-**Restore**
+#### Restore
+
 - SQLite backups can be uploaded and restored while the service is running
 - PostgreSQL restore is deliberately offline-only: stop Songbird, then use `npm run db:restore -- -y --file <backup.dump>`
 
-**Vacuum**
+#### Vacuum
+
 - SQLite compacts the database file with `VACUUM`
 - PostgreSQL runs native `VACUUM ANALYZE`
 - Reclaims unused space and is recommended periodically for large databases
 
 ### System Control
 
-**Version Check**
+#### Version Check
+
 - Check current installed version
 - Compare with latest GitHub release
 - See if update is available
 
-**Restart Service**
+#### Restart Service
+
 - Restart the Songbird server
 - Applies pending changes
 - Reconnects all clients
 
-**Stop Service**
+#### Stop Service
+
 - Gracefully stop the Songbird server
 - Requires manual start via systemd/Docker
 
@@ -272,13 +286,15 @@ Service control (restart/stop) requires the right setup depending on deployment:
 
 ### Danger Zone
 
-**Clear All Messages**
+#### Clear All Messages
+
 - Delete all messages from all chats
 - Preserves chat structure and membership
 - Preserves user accounts
 - Irreversible operation
 
-**Reset Database**
+#### Reset Database
+
 - Clears users, chats, messages, sessions, and stored message files while preserving the schema and runtime settings
 - Irreversible operation
 
@@ -298,6 +314,7 @@ ADMIN_PANEL=false
 ```
 
 When disabled:
+
 - Admin button hidden from UI
 - Admin API endpoints return 403
 - Existing owner and admin accounts remain but cannot access panel
@@ -336,5 +353,8 @@ npm run db:vacuum
 npm run db:inspect
 ```
 
+:::info
+
 See [Database Commands](./Database-Commands.md) for full CLI reference.
 
+:::

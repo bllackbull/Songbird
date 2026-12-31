@@ -337,7 +337,7 @@ async function promptProxyUrl(currentValue) {
 
     const message =
       messages.at(-1) ||
-      "Proxy URL must use http://, https://, socks4://, socks5://, or mtproxy:// with host and port.";
+      "Proxy URL must use http://, https://, socks4://, socks5://, mtproxy://, or webproxy:// (tg://webproxy links also accepted).";
     console.log(message.replace(/^\[remote-channel\]\s*/i, ""));
   }
 }
@@ -365,7 +365,7 @@ function validateProxyUrl(value) {
   }
   const message =
     messages.at(-1) ||
-    "Proxy URL must use http://, https://, socks4://, socks5://, or mtproxy:// with host and port.";
+    "Proxy URL must use http://, https://, socks4://, socks5://, mtproxy://, or webproxy:// (tg://webproxy links also accepted).";
   throw new Error(message.replace(/^\[remote-channel\]\s*/i, ""));
 }
 

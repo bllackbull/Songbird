@@ -73,6 +73,10 @@ nano .env
 | `REMOTE_CHANNEL_TELEGRAM_SESSION_STRING` | `string` | `""` | StringSession مربوط به Telegram. با آن مانند یک رمز عبور رفتار کنید. |
 | `REMOTE_CHANNEL_TELEGRAM_PROXY_URL` | `string` | `""` | نشانی پراکسی MTProto مربوط به Telegram. (`REMOTE_CHANNEL_PROXY_URL` به‌عنوان جایگزین قدیمی پشتیبانی می‌شود.) |
 | `REMOTE_CHANNEL_SONGBIRD_PROXY_URL` | `string` | `""` | پراکسی HTTP/HTTPS برای درخواست‌های خروجی از این سرور به سرورهای ریموت Songbird. |
+| `GLOBAL_PROXY_URL` | `string` | `""` | پراکسی سراسری (http/https/socks4/socks5) که هر سرویسی بدون نشانی پراکسی خودش از آن استفاده می‌کند. ‎`PROXY_URL`‎ نیز به‌عنوان نام مستعار پذیرفته می‌شود. برای کلاینت‌های bake‌شده نیازمند restart است. |
+| `WORKER_PROXY_URL` | `string` | `""` | پراکسی برای درخواست‌ها به ورکر مدیای ریموت. ورکرهای محلی از آن عبور می‌کنند. |
+| `TURN_PROXY_URL` | `string` | `""` | پراکسی فقط برای API ساخت کلید TURN کلودفلر؛ ترافیک رله تحت تأثیر قرار نمی‌گیرد. |
+| `DATABASE_PROXY_URL` | `string` | `""` | پراکسی فقط برای اتصال PostgreSQL ریموت. برای SQLite و PostgreSQL محلی نادیده گرفته می‌شود؛ ابزارهای بومی ‎`db:*`‎ از آن عبور می‌کنند. نیازمند restart است. |
 | `REMOTE_CHANNEL_TICK_MODE` | `boolean` | `false` | وقتی `true` باشد، حلقه‌های poll پس‌زمینه خاموش می‌مانند تا میزبان serverless بتواند sleep شود.  |
 | `REMOTE_CHANNEL_CRON_SECRET` | `string` | *(تولید خودکار)* | secret مشترک برای endpoint مربوط به tick. |
 | `REMOTE_CHANNEL_POLL_INTERVAL_MS` | `integer` | `5000` | فاصله زمانی بررسی منابع فعال کانال ریموت توسط poller (`1000`-`900000`). |
@@ -110,6 +114,7 @@ nano .env
 | `CALL_SCREEN_SHARE` | `boolean` | `true` | فعال یا غیرفعال کردن اشتراک‌گذاری صفحه در تماس‌ها. |
 | `CALL_TURN` | `boolean` | `true` | استفاده از سرور TURN پیکربندی‌شده برای تماس‌ها. در حالت خاموش، تماس‌ها فقط از STUN استفاده می‌کنند. |
 | `CALL_MAX_DURATION` | `integer` | `0` | پایان دادن خودکار به تماس‌های برقرار شده پس از این تعداد دقیقه (۱ تا ۱۴۴۰). مقدار `0` یعنی بدون محدودیت. |
+| `SECRET_CHAT` | `boolean` | `true` | فعال یا غیرفعال کردن شروع گفت‌وگوهای مخفی جدید. |
 | `TURN_STUN_URL` | `string` | `stun:stun.l.google.com:19302` | آدرس سرور STUN جهت برقراری اتصال نظیربه‌نظیر WebRTC برای تماس‌های صوتی و تصویری. |
 | `TURN_URL` | `string` | `""` | آدرس سرور TURN برای رله ترافیک در شبکه‌های دارای فایروال محدود یا NAT متقارن. |
 | `TURN_USERNAME` | `string` | `""` | نام کاربری احراز هویت سرور TURN. |

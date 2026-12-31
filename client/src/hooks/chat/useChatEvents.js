@@ -5,6 +5,11 @@ import {
   isRemoteChannelMessage,
 } from "../../utils/messageOwnership.js";
 import { normalizeUuid } from "../../utils/uuidUtils.js";
+import {
+  isSecretChatEnvelopeBody,
+  isSecretChatType,
+  SECRET_CHAT_PREVIEW_PLACEHOLDER,
+} from "../../utils/secretChatMessages.js";
 
 const patchChatAndMoveToFront = (chats, chatId, updateChat) => {
   const targetChatId = normalizeUuid(chatId) || null;
@@ -65,6 +70,8 @@ export function useChatEvents({
   onProfileUpdated,
   onTypingUpdate,
   onChatListChanged,
+  onSecretChatState,
+  onChatDeleted,
   onSessionRevoked,
   onCallSignal,
   realtimeSenderRef,
@@ -76,6 +83,8 @@ export function useChatEvents({
   const onProfileUpdatedRef = useRef(onProfileUpdated);
   const onTypingUpdateRef = useRef(onTypingUpdate);
   const onChatListChangedRef = useRef(onChatListChanged);
+  const onSecretChatStateRef = useRef(onSecretChatState);
+  const onChatDeletedRef = useRef(onChatDeleted);
   const onSessionRevokedRef = useRef(onSessionRevoked);
   const onCallSignalRef = useRef(onCallSignal);
   const canMarkReadInCurrentViewRef = useRef(canMarkReadInCurrentView);
@@ -109,6 +118,14 @@ export function useChatEvents({
   useEffect(() => {
     onChatListChangedRef.current = onChatListChanged;
   }, [onChatListChanged]);
+
+  useEffect(() => {
+    onSecretChatStateRef.current = onSecretChatState;
+  }, [onSecretChatState]);
+
+  useEffect(() => {
+    onChatDeletedRef.current = onChatDeleted;
+  }, [onChatDeleted]);
 
   useEffect(() => {
     onSessionRevokedRef.current = onSessionRevoked;
@@ -220,6 +237,8 @@ export function useChatEvents({
           payload.type !== "presence_update" &&
           payload.type !== "profile_updated" &&
           payload.type !== "chat_typing" &&
+          payload.type !== "secret_chat_state" &&
+          payload.type !== "chat_deleted" &&
           payload.type !== "session_revoked" &&
           payload.type !== "remote_channel_queue"
         ) {
@@ -227,6 +246,11 @@ export function useChatEvents({
         }
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("songbird:realtime-event", { detail: payload }));
+        }
+        if (payload.type === "secret_chat_state") {
+          scheduleLoadChats();
+          onSecretChatStateRef.current?.(payload);
+          return;
         }
         if (payload.type === "session_revoked") {
           onSessionRevokedRef.current?.(payload);
@@ -255,10 +279,33 @@ export function useChatEvents({
           onChatListChangedRef.current?.(payload);
           return;
         }
+        if (payload.type === "chat_deleted") {
+          const deletedChatId = normalizeUuid(payload.chatId) || null;
+          if (deletedChatId) {
+            setChats((prev) =>
+              prev.filter(
+                (chat) =>
+                  String(chat?.id || "").toLowerCase() !==
+                  String(deletedChatId).toLowerCase(),
+              ),
+            );
+            onChatDeletedRef.current?.(payload);
+          }
+          return;
+        }
         const isIncomingMessage =
           payload.type === "chat_message" && !isOwnEvent;
         const isDeleteEvent = payload.type === "chat_message_deleted";
         const isUpdateEvent = payload.type === "chat_message_updated";
+        const rawUpdateBody = isUpdateEvent
+          ? String(payload?.summaryText || payload?.body || "").trim()
+          : "";
+        // Secret chats: an update payload carries the wire envelope, never
+        // plaintext; do not let it replace the rendered preview/body.
+        const isSecretUpdate =
+          isUpdateEvent &&
+          (isSecretChatEnvelopeBody(rawUpdateBody) ||
+            (isSecretChatType(payload?.chatType) && Boolean(rawUpdateBody)));
         const isSelectedChat =
           Boolean(currentActiveId) && Boolean(payloadChatId) &&
           String(payloadChatId).toLowerCase() === String(currentActiveId).toLowerCase();
@@ -268,9 +315,17 @@ export function useChatEvents({
           canMarkReadInCurrentViewRef.current;
         if (payload.type === "chat_message" && payloadChatId) {
           const eventTime = new Date().toISOString();
-          const previewBody = String(
+          const rawPreview = String(
             payload?.summaryText || payload?.body || "",
           ).trim();
+          // Secret chats carry envelopes over the wire; never render one (or
+          // let it land in the chat-list cache) — show a placeholder instead.
+          const isSecretPreview =
+            isSecretChatEnvelopeBody(rawPreview) ||
+            (isSecretChatType(payload?.chatType) && Boolean(rawPreview));
+          const previewBody = isSecretPreview
+            ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+            : rawPreview;
           let foundChat = false;
           setChats((prev) => {
             const { nextChats, found } = patchChatAndMoveToFront(
@@ -329,10 +384,10 @@ export function useChatEvents({
         if (isUpdateEvent) {
           scheduleLoadChats();
           const payloadMsgId = normalizeUuid(payload?.messageId) || null;
-          const previewBody = String(
-            payload?.summaryText || payload?.body || "",
-          ).trim();
-          if (payloadChatId) {
+          const previewBody = isSecretUpdate
+            ? SECRET_CHAT_PREVIEW_PLACEHOLDER
+            : rawUpdateBody;
+          if (payloadChatId && !isSecretUpdate) {
             setChats((prev) =>
               prev.map((chat) => {
                 if (!chat?.id) return chat;
@@ -474,7 +529,7 @@ export function useChatEvents({
             });
             return;
           }
-          if (isUpdateEvent) {
+          if (isUpdateEvent && !isSecretUpdate) {
             const payloadMsgId = normalizeUuid(payload?.messageId) || null;
             if (payloadMsgId && Array.isArray(payload?.files)) {
               setMessages((prev) =>

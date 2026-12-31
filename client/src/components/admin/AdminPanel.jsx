@@ -222,19 +222,26 @@ export default function AdminPanel({ user, onBack }) {
         transition-all duration-200
         dark:border-white/5 dark:bg-slate-900/95
         md:flex
-        ${sidebarOpen ? "w-56" : "w-14"}
+        ${sidebarOpen ? "w-64" : "w-14"}
       `}>
         <div className={`flex h-12 shrink-0 items-center border-b border-slate-100 dark:border-white/5 ${showLabels ? "justify-between px-3" : "justify-center"}`}>
           {showLabels && (
             <label className="flex cursor-default items-center gap-2 overflow-hidden">
-              <LayoutDashboardIcon size={14} className="shrink-0 text-emerald-500" />
-              <span className="truncate text-sm font-bold text-slate-700 dark:text-slate-200">Admin Panel</span>
+              <LayoutDashboardIcon size={18} className="shrink-0 text-emerald-500" />
+              <span className="truncate text-base font-extrabold text-slate-700 dark:text-slate-200">Admin Panel</span>
             </label>
           )}
           <Tooltip label={sidebarOpen ? "Collapse" : "Expand"} className="shrink-0">
             <button type="button" onClick={toggleSidebar}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-transparent text-slate-400 transition hover:border-emerald-200/60 hover:bg-emerald-50/50 hover:text-emerald-600 dark:text-slate-500 dark:hover:border-emerald-500/20 dark:hover:bg-emerald-500/5 dark:hover:text-emerald-400">
-              {sidebarOpen ? <ArrowLeftFromLine size={15} className="icon-anim-nudge" /> : <ArrowRightFromLine size={15} className="icon-anim-nudge" />}
+              className="group inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-transparent text-slate-400 transition hover:border-emerald-200/60 hover:bg-emerald-50/50 hover:text-emerald-600 dark:text-slate-500 dark:hover:border-emerald-500/20 dark:hover:bg-emerald-500/5 dark:hover:text-emerald-400">
+              {sidebarOpen ? (
+                <ArrowLeftFromLine size={15} className="icon-anim-nudge" />
+              ) : (
+                <>
+                  <LayoutDashboardIcon size={18} className="shrink-0 text-emerald-500 group-hover:hidden group-focus-visible:hidden" />
+                  <ArrowRightFromLine size={15} className="icon-anim-nudge hidden group-hover:block group-focus-visible:block" />
+                </>
+              )}
             </button>
           </Tooltip>
         </div>
@@ -244,13 +251,13 @@ export default function AdminPanel({ user, onBack }) {
             <Tooltip key={id} label={!showLabels ? label : ""} className="w-full">
               <button type="button"
                 onClick={() => selectTab(id)}
-                className={`flex h-9 w-full items-center rounded-xl border transition
-                  ${showLabels ? "gap-2.5 px-3 text-sm font-semibold" : "justify-center"}
+                className={`flex h-10 w-full items-center rounded-xl border transition
+                  ${showLabels ? "gap-2.5 px-3 text-sm font-bold" : "justify-center"}
                   ${tab === id
                     ? "border-emerald-400 bg-emerald-50 text-emerald-700 dark:border-emerald-400/60 dark:bg-emerald-500/10 dark:text-emerald-300"
                     : "border-transparent text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-100 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
                   }`}>
-                <Icon size={15} className={`shrink-0 text-emerald-500 ${anim}`} />
+                <Icon size={18} className={`shrink-0 text-emerald-500 ${anim}`} />
                 {showLabels && <span className="truncate">{label}</span>}
               </button>
             </Tooltip>
@@ -260,10 +267,10 @@ export default function AdminPanel({ user, onBack }) {
         <div className="shrink-0 border-t border-slate-100 p-2 dark:border-white/5">
           <Tooltip label={!showLabels ? "Exit" : ""} className="w-full">
             <button type="button" onClick={onBack}
-              className={`flex h-9 w-full items-center rounded-xl text-rose-600 transition
+              className={`flex h-10 w-full items-center rounded-xl text-rose-600 transition
                 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10
-                ${showLabels ? "gap-2.5 px-3 text-sm font-semibold" : "justify-center"}`}>
-              <ArrowLeft size={15} className="shrink-0 icon-anim-slide" />
+                ${showLabels ? "gap-2.5 px-3 text-sm font-bold" : "justify-center"}`}>
+              <ArrowLeft size={18} className="shrink-0 icon-anim-slide" />
               {showLabels && <span className="truncate">Exit</span>}
             </button>
           </Tooltip>
