@@ -3604,6 +3604,15 @@ export function deleteSessionsByUserId(userId) {
   );
 }
 
+// Delete every session of a user except keepToken (the browser that stays
+// signed in, e.g. after a self-service password change).
+export function deleteOtherSessions(userId, keepToken) {
+  if (!userId) return isPostgresMode() ? Promise.resolve() : undefined;
+  const query = dbKnex("sessions").where("user_id", userId);
+  if (keepToken) query.andWhere("token", "!=", keepToken);
+  return run(query.del());
+}
+
 export function updateLastSeen(userId) {
   if (!userId) {
     return isPostgresMode() ? Promise.resolve() : undefined;
@@ -3964,12 +3973,25 @@ export function createSession(userId, token) {
   );
 }
 
+// Sessions expire server-side after 14 days, matching the cookie Max-Age
+// and the Redis TTL, so a copied sid cannot outlive them (CWE-613).
+const SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+function sessionExpired(row) {
+  const created = row?.session_created_at ?? row?.created_at;
+  if (!created) return false;
+  const time = created instanceof Date
+    ? created.getTime()
+    : Date.parse(String(created).replace(" ", "T") + (/Z$|[+-]\d{2}:?\d{2}$/.test(String(created)) ? "" : "Z"));
+  return Number.isFinite(time) && Date.now() - time > SESSION_MAX_AGE_MS;
+}
+
 export function getSession(token) {
   if (!token) return isPostgresMode() ? Promise.resolve(null) : null;
-  return getRow(
+  const result = getRow(
     dbKnex("sessions")
       .select(
-        "sessions.id as session_id", "sessions.token", "users.id", "users.username", "users.nickname",
+        "sessions.id as session_id", "sessions.token", "sessions.created_at as session_created_at", "users.id", "users.username", "users.nickname",
         "users.avatar_url", "users.color", "users.status", "users.banned", "users.role", "users.verified",
       )
       .join("users", "users.id", "sessions.user_id")
@@ -3977,6 +3999,10 @@ export function getSession(token) {
       .andWhere(dbKnex.raw("COALESCE(users.banned, 0) = 0"))
       .first(),
   );
+  if (result && typeof result.then === "function") {
+    return result.then((row) => (row && !sessionExpired(row) ? row : null));
+  }
+  return result && !sessionExpired(result) ? result : null;
 }
 
 export function touchSession(token) {

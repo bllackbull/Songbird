@@ -31,6 +31,8 @@ function registerProfileRoutes(app, deps) {
     requireSessionUsernameMatch,
     storageEncryption,
     storeAvatarFile = deps.storeAvatarFile,
+    deleteOtherSessions,
+    parseCookies,
     updateUserPassword,
     updateUserProfile,
     updateUserStatus,
@@ -354,6 +356,14 @@ function registerProfileRoutes(app, deps) {
 
     const passwordHash = bcrypt.hashSync(newPassword, 10);
     await updateUserPassword(user.id, passwordHash);
+
+    // Changing the password evicts every other session, like an admin reset
+    // does; the browser that changed it stays signed in.
+    if (typeof deleteOtherSessions === "function") {
+      const currentToken = typeof parseCookies === "function" ? parseCookies(req)?.sid : null;
+      const revoked = deleteOtherSessions(user.id, currentToken || null);
+      if (revoked && typeof revoked.then === "function") await revoked;
+    }
 
     res.json({ ok: true });
   });

@@ -145,10 +145,13 @@ export function createRedisSessionStore({ redisClient, dbGetSession }) {
       const cached = await redisClient.get(key);
 
       if (cached) {
-        // Hydrate from DB or return cached payload
+        // The DB row is authoritative: a cached payload whose session was
+        // deleted (password change, ban, admin reset) must not authenticate.
         if (typeof dbGetSession === "function") {
           const dbSession = dbGetSession(token);
+          if (dbSession && typeof dbSession.then === "function") return dbSession;
           if (dbSession) return dbSession;
+          return null;
         }
         try {
           return JSON.parse(cached);

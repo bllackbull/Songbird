@@ -251,6 +251,29 @@ describe("PUT /api/password", () => {
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
   });
+
+  test("GHSA-6jj2-6j73-vmfq: revokes other sessions but keeps the current one", async () => {
+    const { app, sessionStore } = makeAppWithAlice();
+    const first = await loginCookie(app);
+    const second = await loginCookie(app);
+    expect(sessionStore.sessions.size).toBe(2);
+
+    const res = await request(app)
+      .put("/api/password")
+      .set("Cookie", first)
+      .send({
+        username: "alice",
+        currentPassword: "secret123",
+        newPassword: "newpass123",
+      });
+    expect(res.status).toBe(200);
+
+    const meCurrent = await request(app).get("/api/me").set("Cookie", first);
+    expect(meCurrent.status).toBe(200);
+
+    const meOther = await request(app).get("/api/me").set("Cookie", second);
+    expect(meOther.status).toBe(401);
+  });
 });
 
 // ─── PUT /api/status ─────────────────────────────────────────────────────────

@@ -344,6 +344,11 @@ export function makeApp(overrides = {}) {
     getUserPresence: () => null,
     updateUserProfile: () => {},
     updateUserPassword: () => {},
+    deleteOtherSessions: (userId, keepToken) => {
+      for (const [token, record] of sessionStore.sessions) {
+        if (record.userId === userId && token !== keepToken) sessionStore.sessions.delete(token);
+      }
+    },
     updateUserStatus: () => {},
     // Remote channel stubs
     remoteChannelManager: null,

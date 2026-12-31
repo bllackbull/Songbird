@@ -68,6 +68,9 @@ import {
   getRow,
   getAll,
   run,
+  createSession,
+  getSession,
+  deleteOtherSessions,
 } from "../../db.js";
 
 describe("Dual Driver Complete DB Functions Coverage", () => {
@@ -399,5 +402,54 @@ describe("Dual Driver Complete DB Functions Coverage", () => {
       expect(Array.isArray(settings)).toBe(true);
       expect(settings[0]).toEqual({ key: "k1", value: "v1" });
     });
+  });
+});
+
+describe("GHSA-6jj2-6j73-vmfq: session revocation and expiry", () => {
+  test("deleteOtherSessions deletes other tokens but keeps keepToken (SQLite mode)", async () => {
+    delete process.env.DB_CLIENT;
+    await run("INSERT OR IGNORE INTO users (id, username, nickname, password_hash) VALUES ('u-sess', 'sess', 'S', 'x')");
+    await run("DELETE FROM sessions WHERE user_id = 'u-sess'");
+    await createSession("u-sess", "tok-keep");
+    await createSession("u-sess", "tok-stolen");
+
+    await deleteOtherSessions("u-sess", "tok-keep");
+
+    const kept = await getSession("tok-keep");
+    const stolen = await getSession("tok-stolen");
+    expect(kept?.username).toBe("sess");
+    expect(stolen).toBeNull();
+  });
+
+  test("deleteOtherSessions is a no-op without userId", async () => {
+    delete process.env.DB_CLIENT;
+    expect(deleteOtherSessions(null, "tok-keep")).toBeUndefined();
+  });
+
+  test("getSession rejects a session older than 14 days (SQLite mode)", async () => {
+    delete process.env.DB_CLIENT;
+    await run("INSERT OR IGNORE INTO users (id, username, nickname, password_hash) VALUES ('u-old', 'old', 'O', 'x')");
+    await run("DELETE FROM sessions WHERE user_id = 'u-old'");
+    await createSession("u-old", "tok-old");
+    // Backdate the row's created_at by 30 days.
+    await run(
+      dbKnex("sessions").where("token", "tok-old").update({
+        created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 19)
+          .replace("T", " "),
+      }),
+    );
+    const expired = await getSession("tok-old");
+    expect(expired).toBeNull();
+  });
+
+  test("getSession accepts a fresh session (SQLite mode)", async () => {
+    delete process.env.DB_CLIENT;
+    await run("INSERT OR IGNORE INTO users (id, username, nickname, password_hash) VALUES ('u-new', 'new', 'N', 'x')");
+    await run("DELETE FROM sessions WHERE user_id = 'u-new'");
+    await createSession("u-new", "tok-fresh");
+    const fresh = await getSession("tok-fresh");
+    expect(fresh?.username).toBe("new");
   });
 });
