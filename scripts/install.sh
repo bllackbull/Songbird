@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# songbird-deploy-version: 0.13.4
+# songbird-deploy-version: 0.14.0
 
 set -uo pipefail
 

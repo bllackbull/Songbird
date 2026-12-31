@@ -1,3 +1,22 @@
+## 0.14.0
+
+### New Features
+
+- 🔐 Secret chats with end-to-end encryption
+- 📞 End-to-end encrypted voice and video calls with a redesigned call screen
+- 🌐 Global proxy support with a redesigned admin Services tab
+- 📡 Telegram WEB proxy support for remote channels
+- 🎨 Background patterns for chat window, login and invite pages
+
+### Improvements
+
+- 🏠 Back-to-chats button in desktop settings and calls pages
+- ❤️ Support banner and sponsor cards on the About page
+
+### Bug Fixes
+
+- 🔒 Fixed several reported security vulnerabilities
+
 ## 0.13.4
 
 ### New Features
