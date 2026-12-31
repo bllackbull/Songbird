@@ -4,24 +4,25 @@
 
 # <img src="./client/public/songbird-logo.svg" alt="Songbird"> Songbird
 
+پلتفرم پیام‌رسان امن و سبک برای میزبانی شخصی
+
 [![Version](https://img.shields.io/github/v/release/bllackbull/Songbird?label=version&color=blue)](https://github.com/bllackbull/Songbird/releases)
 ![Build](https://img.shields.io/github/actions/workflow/status/bllackbull/Songbird/build.yml)
 [![Last commit](https://img.shields.io/github/last-commit/bllackbull/Songbird)](https://github.com/bllackbull/Songbird/commits/main/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-red.svg)](https://opensource.org/licenses/MIT)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bllackbull/Songbird)
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy?repo=https://github.com/bllackbull/Songbird)
-
-**پلتفرم پیام‌رسان امن و سبک برای میزبانی شخصی**
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/songbird)
 
 </div>
 
 ## قابلیت‌های کلیدی
 
 - 💬 **انواع چت**: پیام مستقیم، گروه و کانال
+- 🔐 **چت‌های مخفی**: پیام‌های مستقیم با رمزنگاری سرتاسری
 - 📁 **پشتیبانی از رسانه**: آپلود فایل، پیام صوتی، تبدیل ویدئو
 - 🔔 **Push Notification**: اعلان وب با VAPID
-- 📞 **تماس صوتی و تصویری**: تماس‌های صوتی و تصویری نظیر‌به‌نظیر و امن
+- 📞 **تماس صوتی و تصویری**: تماس‌های صوتی و تصویری نظیر‌به‌نظیر با رمزنگاری سرتاسری
 - 📡 **کانال‌های ریموت**: آینه‌کردن کانال‌های Telegram یا Songbird (نسخه v0.10.3+)
 - 🛡️ **پنل مدیریت**: رابط مدیریتی کامل با نقش مالک (نسخه v0.11.0+)
 - 🔒 **امنیت**: رمزنگاری، هش bcrypt، محدودیت نرخ
@@ -65,6 +66,7 @@ songbird-deploy
 - [راه‌اندازی Remote Channel](https://docs.songbird.website/fa/Remote-Channel-Setup)
 - [پراکسی Push Notification](https://docs.songbird.website/fa/Push-Notification-Proxy)
 - [تماس صوتی و تصویری](https://docs.songbird.website/fa/Voice-Video-Calls)
+- [چت‌های مخفی](https://docs.songbird.website/fa/Secret-Chats)
 - [به‌روزرسانی برنامه](https://docs.songbird.website/fa/Updating)
 - [دستورات دیتابیس](https://docs.songbird.website/fa/Database-Commands)
 - [عیب‌یابی](https://docs.songbird.website/fa/Troubleshooting)
@@ -89,22 +91,28 @@ songbird-deploy
     <img src="https://nowpayments.io/images/embeds/donation-button-black.svg" alt="Crypto donation button by NOWPayments">
 </a>
 
-### TRX:
+### TRX
 
-```
+```txt
 TPf1bEhipKpGkjo5N2Scj9nufNNh5TNrwX
 ```
 
-### BTC:
+### BTC
 
-```
+```txt
 bc1q9hupvcc39juhf0k7rgzn6phn8s8jez365kzmuj
 ```
 
-### TON:
+### TON
 
-```
+```txt
 UQDzQ3xbWzKQvw8X8sWU82dksBeYqTHrT9sLzhBOyaESPjVy
+```
+
+### BNB
+
+```txt
+0x63313383611BbE11f4fEc139c14ad0b70281b822
 ```
 
 ## لایسنس
