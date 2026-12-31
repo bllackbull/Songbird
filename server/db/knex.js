@@ -91,9 +91,18 @@ export function createKnexInstance() {
           targetPort,
           relayPort,
         );
+        // The relay is raw TCP, so pg's TLS handshake is end-to-end with
+        // the remote host: pin servername to it or pg validates the remote
+        // cert (e.g. Neon) against 127.0.0.1 and fails altname checks.
+        const withServername = (ssl) =>
+          !ssl
+            ? ssl
+            : typeof ssl === "object"
+              ? { ...ssl, servername: targetHost }
+              : { servername: targetHost };
         effectiveConnection = typeof connection === "string"
-          ? { ...parsed, host: "127.0.0.1", port: relayPort }
-          : { ...connection, host: "127.0.0.1", port: relayPort };
+          ? { ...parsed, host: "127.0.0.1", port: relayPort, ssl: withServername(parsed.ssl) }
+          : { ...connection, host: "127.0.0.1", port: relayPort, ssl: withServername(connection.ssl) };
       }
     }
 

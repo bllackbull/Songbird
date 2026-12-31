@@ -181,6 +181,29 @@ describe("knex postgres wiring", () => {
       await closeAllPgProxyRelays();
     }
   });
+
+  test("relay rewrite keeps TLS servername as the remote host (Neon sslmode=require)", async () => {
+    const { createKnexInstance } = await import("../../db/knex.js");
+    const saved = { ...process.env };
+    try {
+      process.env.DB_CLIENT = "postgres";
+      process.env.POSTGRES_URL =
+        "postgresql://user:pass@ep-example.aws.neon.tech/db?sslmode=require";
+      process.env.DATABASE_URL = "";
+      process.env.DATABASE_PROXY_RELAY_PORT = "17655";
+      const instance = createKnexInstance();
+      const conn = instance.client.config.connection;
+      expect(conn.host).toBe("127.0.0.1");
+      expect(Number(conn.port)).toBe(17655);
+      // TLS is end-to-end through the relay: pg would otherwise validate
+      // the Neon cert against 127.0.0.1 (ERR_TLS_CERT_ALTNAME_INVALID).
+      expect(conn.ssl?.servername).toBe("ep-example.aws.neon.tech");
+      await instance.destroy();
+    } finally {
+      process.env = saved;
+      await closeAllPgProxyRelays();
+    }
+  });
 });
 
 describe("openProxySocket", () => {
