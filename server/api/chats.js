@@ -1,5 +1,12 @@
 import path from "node:path";
 import { createInviteToken } from "../lib/inviteTokens.js";
+
+// GHSA-85pv-32p3-3mh5: the invite token may only leave the server when the
+// chat is public, the caller is the owner, or the owner allows member invites.
+const canViewInviteToken = ({ visibility, allowMemberInvites, isOwner }) =>
+  String(visibility || "public").trim().toLowerCase() === "public" ||
+  Boolean(isOwner) ||
+  Boolean(Number(allowMemberInvites || 0));
 import { createMembershipService } from "../lib/services/membershipService.js";
 import { createDeletionService } from "../lib/services/deletionService.js";
 import { normalizeSongbirdSource, normalizeTelegramSource, resolveSongbirdSource } from "../lib/remoteChannels.js";
@@ -365,7 +372,24 @@ function registerChatRoutes(app, deps) {
             ? "online"
             : "offline",
       }));
-      return { ...conv, members };
+      const chat = { ...conv, members };
+      // GHSA-85pv-32p3-3mh5: strip the invite token from members who are not
+      // allowed to share it.
+      if (
+        !canViewInviteToken({
+          visibility: conv.group_visibility,
+          allowMemberInvites: conv.allow_member_invites,
+          isOwner: members.some(
+            (member) =>
+              member.id === user.id &&
+              String(member.role || "").toLowerCase() === "owner",
+          ),
+        })
+      ) {
+        chat.invite_token = null;
+        chat.inviteToken = null;
+      }
+      return chat;
     });
 
     const lastMessageIds = chats
@@ -982,6 +1006,17 @@ function registerChatRoutes(app, deps) {
     const rawMembers = listChatMembers(chatId);
     const members = (rawMembers && typeof rawMembers.then === "function" ? await rawMembers : rawMembers) || [];
 
+    const isOwner = members.some(
+      (member) =>
+        member.id === user.id &&
+        String(member.role || "").toLowerCase() === "owner",
+    );
+    const showInviteToken = canViewInviteToken({
+      visibility,
+      allowMemberInvites: chat.allow_member_invites,
+      isOwner,
+    });
+
     return res.json({
       id: chat.id,
       type: chat.type === "channel" ? "channel" : "group",
@@ -990,7 +1025,7 @@ function registerChatRoutes(app, deps) {
       visibility: chat.group_visibility || "public",
       color: chat.group_color || "#10b981",
       avatarUrl: normalizeGroupAvatarUrl(chat.group_avatar_url),
-      inviteToken: chat.invite_token || "",
+      inviteToken: showInviteToken ? chat.invite_token || "" : "",
       membersCount: members.length,
       isMember: Boolean(isMemberFlag),
     });
@@ -1799,6 +1834,15 @@ function registerChatRoutes(app, deps) {
       const rawMembers = listChatMembers(chat.id);
       const members = (rawMembers && typeof rawMembers.then === "function" ? await rawMembers : rawMembers) || [];
       const membersCount = members.length;
+      const showInviteToken = canViewInviteToken({
+        visibility,
+        allowMemberInvites: chat.allow_member_invites,
+        isOwner: members.some(
+          (member) =>
+            member.id === requester.id &&
+            String(member.role || "").toLowerCase() === "owner",
+        ),
+      });
       results.push({
         kind: chat.type === "channel" ? "channel" : "group",
         chatId: chat.id,
@@ -1807,7 +1851,7 @@ function registerChatRoutes(app, deps) {
         avatarUrl: normalizeGroupAvatarUrl(chat.group_avatar_url),
         color: chat.group_color || "#10b981",
         visibility: chat.group_visibility || "public",
-        inviteToken: chat.invite_token || "",
+        inviteToken: showInviteToken ? chat.invite_token || "" : "",
         membersCount,
         isMember: Boolean(isMemberFlag),
       });
@@ -1854,7 +1898,14 @@ function registerChatRoutes(app, deps) {
       username: group.group_username || "",
       color: group.group_color || "#10b981",
       avatarUrl: group.group_avatar_url || null,
-      inviteToken: group.invite_token || "",
+      inviteToken:
+        canViewInviteToken({
+          visibility: group.group_visibility,
+          allowMemberInvites: group.allow_member_invites,
+          isOwner: Boolean(Number(group.is_owner || 0)),
+        })
+          ? group.invite_token || ""
+          : "",
       membersCount: Number(group.members_count || 0),
       isMember: Boolean(Number(group.is_member || 0)),
       verified: Boolean(group.verified),
@@ -1869,7 +1920,14 @@ function registerChatRoutes(app, deps) {
       username: channel.group_username || "",
       color: channel.group_color || "#10b981",
       avatarUrl: channel.group_avatar_url || null,
-      inviteToken: channel.invite_token || "",
+      inviteToken:
+        canViewInviteToken({
+          visibility: channel.group_visibility,
+          allowMemberInvites: channel.allow_member_invites,
+          isOwner: Boolean(Number(channel.is_owner || 0)),
+        })
+          ? channel.invite_token || ""
+          : "",
       membersCount: Number(channel.members_count || 0),
       isMember: Boolean(Number(channel.is_member || 0)),
       verified: Boolean(channel.verified),
