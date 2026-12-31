@@ -90,7 +90,7 @@ npm run db:backup
 
 :::info
 
-Backups contain database content only. They do **not** include `.env`, local uploads, or objects in remote storage; manage those separately. 
+Backups contain database content only. They do **not** include `.env`, local uploads, or objects in remote storage; manage those separately. However, system secrets generated at boot (admin API token, webhook secret, storage encryption key, VAPID keys) are persisted in the database's `app_settings` table, so a backup does contain them. Treat backup files as secret: the admin-panel database backup/restore and the `db:backup`/`db:restore` CLI commands are restricted to the server owner.
 
 The PostgreSQL client tools `pg_dump`, `pg_restore`, `vacuumdb`, `dropdb`, and `createdb` must be available in `PATH`, and the configured database user needs the corresponding PostgreSQL permissions.
 

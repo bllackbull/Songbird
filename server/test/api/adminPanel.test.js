@@ -31,6 +31,9 @@ function makeAdminApp(deps = {}) {
     ]),
     deps: {
       isUserAdmin: (userId) => userId === admin.id,
+      // Maintenance tests exercise backup/restore, which is owner-only since
+      // GHSA-3qmq-cwc2-wm9m; individual tests can override this.
+      isUserOwner: (userId) => userId === admin.id,
       findChatById: () => ({ id: "d0000000-0000-4000-8000-000000000009", name: "Test Group", type: "group" }),
       ...deps,
     },
@@ -389,3 +392,99 @@ describe("POST /api/admin/users verified status", () => {
     }
   });
 });
+
+describe("GHSA-3qmq-cwc2-wm9m: database backup/restore is owner-only", () => {
+  const OWNER_ID = "a0000000-0000-4000-8000-000000000001";
+  const ADMIN_ID = "b0000000-0000-4000-8000-000000000002";
+
+  function makeOwnerAdminApp({ role = "admin", postgresMaintenance = null, dbConfig = null, dataDir = null } = {}) {
+    const actor = {
+      id: role === "admin" ? ADMIN_ID : OWNER_ID,
+      username: role === "admin" ? "admin" : "owner",
+      nickname: role === "admin" ? "Admin" : "Owner",
+      role,
+    };
+    const sessionStore = makeSessionStore();
+    sessionStore.createSession(actor.id, "sid-1");
+    const deps = {
+      isUserAdmin: (userId) => userId === actor.id,
+      isUserOwner: (userId) => userId === actor.id && role === "owner",
+    };
+    if (postgresMaintenance) deps.postgresMaintenance = postgresMaintenance;
+    const extraDeps = {
+      ...(dataDir ? { dataDir, fs, path } : {}),
+      ...(dbConfig ? { dbConfig } : {}),
+    };
+    return makeApp({
+      sessionStore,
+      userStore: makeUserStore([actor, { id: "c0000000-0000-4000-8000-000000000003", username: "carol", nickname: "Carol", role: "user" }]),
+      deps: { ...deps, ...extraDeps },
+    });
+  }
+
+  test("admin (not owner) is denied the SQLite database download", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "songbird-admin-backup-"));
+    temporaryPaths.push(directory);
+    fs.writeFileSync(path.join(directory, "songbird.db"), "SQLite format 3\0");
+    const { app } = makeOwnerAdminApp({ role: "admin", dataDir: directory });
+
+    const res = await request(app)
+      .get("/api/admin/maintenance/download-db")
+      .set("Cookie", "sid=sid-1");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Owner access required.");
+  });
+
+  test("admin (not owner) is denied the database restore upload", async () => {
+    const { app } = makeOwnerAdminApp({ role: "admin" });
+    const res = await request(app)
+      .post("/api/admin/maintenance/restore")
+      .set("Cookie", "sid=sid-1")
+      .attach("database", Buffer.from("SQLite format 3\0".padEnd(100, "\0")), "backup.db");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Owner access required.");
+  });
+
+  test("owner can download the SQLite database backup", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "songbird-admin-backup-"));
+    temporaryPaths.push(directory);
+    fs.writeFileSync(path.join(directory, "songbird.db"), "SQLite format 3\0");
+    const { app } = makeOwnerAdminApp({ role: "owner", dataDir: directory });
+
+    const res = await request(app)
+      .get("/api/admin/maintenance/download-db")
+      .set("Cookie", "sid=sid-1");
+    expect(res.status).toBe(200);
+  });
+
+  test("owner can use the native PostgreSQL backup", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "songbird-admin-backup-"));
+    temporaryPaths.push(directory);
+    const backup = vi.fn(async (target) => fs.writeFileSync(target, "archive"));
+    const { app } = makeOwnerAdminApp({
+      role: "owner",
+      dbConfig: { client: "postgres" },
+      postgresMaintenance: { backup },
+      dataDir: directory,
+    });
+
+    const res = await request(app)
+      .get("/api/admin/maintenance/download-db")
+      .set("Cookie", "sid=sid-1");
+    expect(res.status).toBe(200);
+    expect(backup).toHaveBeenCalledTimes(1);
+  });
+
+  test("maintenance/info reports backupAvailable per role", async () => {
+    const adminApp = makeOwnerAdminApp({ role: "admin" });
+    const adminRes = await request(adminApp.app)
+      .get("/api/admin/maintenance/info")
+      .set("Cookie", "sid=sid-1");
+    expect(adminRes.body.backupAvailable).toBe(false);
+
+    const ownerApp = makeOwnerAdminApp({ role: "owner" });
+    const ownerRes = await request(ownerApp.app)
+      .get("/api/admin/maintenance/info")
+      .set("Cookie", "sid=sid-1");
+    expect(ownerRes.body.backupAvailable).toBe(true);
+  });});

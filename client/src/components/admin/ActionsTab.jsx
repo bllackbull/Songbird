@@ -150,7 +150,7 @@ function CheckUpdateRow({ appInfo }) {
   );
 }
 
-const ActionsTab = forwardRef(function ActionsTab({ serviceStatus }, ref) {
+const ActionsTab = forwardRef(function ActionsTab({ serviceStatus, currentUser }, ref) {
   const [appInfo, setAppInfo] = useState(null);
   const [maintenanceInfo, setMaintenanceInfo] = useState({
     engine: "sqlite",
@@ -159,6 +159,7 @@ const ActionsTab = forwardRef(function ActionsTab({ serviceStatus }, ref) {
     deleteAvailable: false,
     offlineRestoreRequired: false,
     offlineDeleteRequired: false,
+    backupAvailable: currentUser?.role === "owner",
   });
   const [rowStatus, setRowStatus] = useState({});
   const statusTimers = useRef({});
@@ -352,18 +353,31 @@ const ActionsTab = forwardRef(function ActionsTab({ serviceStatus }, ref) {
             icon={HardDriveDownload}
             iconAnim="icon-anim-drop"
             label="Backup database"
-            description={maintenanceInfo.engine === "postgres" ? "Create and download a native PostgreSQL backup archive." : "Download the database file to your device."}
+            description={
+              maintenanceInfo.backupAvailable === false
+                ? "Only the server owner can back up the database."
+                : maintenanceInfo.engine === "postgres"
+                  ? "Create and download a native PostgreSQL backup archive."
+                  : "Download the database file to your device."
+            }
             onClick={downloadDb}
             status={rowStatus.backup}
+            disabled={maintenanceInfo.backupAvailable === false}
           />
           <ActionRow
             icon={HardDriveUpload}
             iconAnim="icon-anim-lift"
             label="Restore database"
-            description={maintenanceInfo.offlineRestoreRequired ? "PostgreSQL restores require Songbird to be stopped; use the db:restore CLI command." : "Replace the current database by uploading a backup file."}
+            description={
+              maintenanceInfo.backupAvailable === false
+                ? "Only the server owner can restore the database."
+                : maintenanceInfo.offlineRestoreRequired
+                  ? "PostgreSQL restores require Songbird to be stopped; use the db:restore CLI command."
+                  : "Replace the current database by uploading a backup file."
+            }
             onClick={() => fileRef.current?.click()}
             status={rowStatus.restore}
-            disabled={maintenanceInfo.offlineRestoreRequired}
+            disabled={maintenanceInfo.offlineRestoreRequired || maintenanceInfo.backupAvailable === false}
           />
           <input
             ref={fileRef}
