@@ -19,7 +19,6 @@ import {
 } from "../../../icons/lucide.js";
 import { LayoutDashboardIcon } from "../../../icons/AnimatedIcons.jsx";
 import { hasPersian } from "../../../utils/fontUtils.js";
-import UserMenuButton from "../../sidebar/header/UserMenuButton.jsx";
 import { getAvatarInitials } from "../../../utils/avatarInitials.js";
 import { USERNAME_INPUT_PATTERN, useNameLimits } from "../../../utils/nameLimits.js";
 import { InlineError } from "../common/InlineError.jsx";
@@ -139,7 +138,7 @@ export function MobileSettingsPanel({
   onOpenWhatsNew,
   adminPanelEnabled = true,
   onNavigateChats,
-  onNavigateCalls,
+  _onNavigateCalls,
 }) {
   const { nicknameMax: NICKNAME_MAX, usernameMax: USERNAME_MAX } = useNameLimits();
   const handleClosePanel = useCallback(
@@ -568,20 +567,14 @@ export function MobileSettingsPanel({
           <div className="grid w-full h-[72px] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-slate-300/80 bg-white px-6 py-4 dark:border-emerald-500/20 dark:bg-slate-900">
             <div className="flex items-center gap-2">
               <div className="hidden md:inline-flex">
-                <UserMenuButton
-                  user={user}
-                  displayName={displayName}
-                  displayInitials={displayInitials}
-                  userColor={resolvedUserColor}
-                  statusValue={statusValue}
-                  statusTextClass={statusTextClass}
-                  mobileTab="settings"
-                  onNavigateChats={onNavigateChats}
-                  onNavigateSettings={() => {}}
-                  onNavigateCalls={onNavigateCalls}
-                  handleLogout={handleLogout}
-                  onOpenOwnProfile={onOpenOwnProfile}
-                />
+                <button
+                  type="button"
+                  onClick={onNavigateChats}
+                  className="inline-flex items-center justify-center rounded-full border border-emerald-200 bg-white/80 p-2 text-emerald-700 transition hover:border-emerald-300 hover:shadow-[0_0_16px_rgba(16,185,129,0.22)] dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-200"
+                  aria-label="Back to chats"
+                >
+                  <ArrowLeft size={18} className="icon-anim-slide" />
+                </button>
               </div>
             </div>
             <span className="truncate text-center text-base font-semibold text-slate-700 dark:text-slate-200">

@@ -382,6 +382,9 @@ describe("secret chat UI states and restrictions", () => {
     await page.getByRole("menuitem", { name: "Calls" }).click();
     await expect.element(page.getByRole("heading", { name: "Calls" })).toBeInTheDocument();
 
+    await page.getByRole("button", { name: "Back to chats" }).click();
+    await expect.element(page.getByRole("heading", { name: "Chats" })).toBeInTheDocument();
+
     await page.getByRole("button", { name: "User menu" }).click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
     await expect.element(page.getByRole("heading", { name: "Settings" })).toBeInTheDocument();

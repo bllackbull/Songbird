@@ -14,6 +14,7 @@ import {
   Search,
   Trash,
   Users,
+  ArrowLeft,
 } from "../../../icons/lucide.js";
 import { hasPersian } from "../../../utils/fontUtils.js";
 import UserMenuButton from "./UserMenuButton.jsx";
@@ -198,7 +199,17 @@ export default function SidebarHeader({
                     <Pencil size={18} className="icon-anim-sway" />
                   </button>
                   <div className="hidden md:inline-flex">
-                    <UserMenuButton
+                    {isCallsMode ? (
+                      <button
+                        type="button"
+                        onClick={onNavigateChats}
+                        className="inline-flex items-center justify-center rounded-full border border-emerald-200 bg-white/80 p-2 text-emerald-700 transition hover:border-emerald-300 hover:shadow-[0_0_16px_rgba(16,185,129,0.22)] dark:border-emerald-500/30 dark:bg-slate-950 dark:text-emerald-200"
+                        aria-label="Back to chats"
+                      >
+                        <ArrowLeft size={18} className="icon-anim-slide" />
+                      </button>
+                    ) : (
+                      <UserMenuButton
                       user={user}
                       displayName={displayName}
                       displayInitials={displayInitials}
@@ -213,7 +224,8 @@ export default function SidebarHeader({
                       canEdit={hasChats}
                       handleLogout={handleLogout}
                       onOpenOwnProfile={onOpenOwnProfile}
-                    />
+                      />
+                    )}
                   </div>
                 </>
               )}
