@@ -41,6 +41,14 @@ import {
 } from "../../utils/chatCache.js";
 import { isCallSupported } from "../../utils/callCapabilities.js";
 
+import chatPatternDark from "../../assets/chat-pattern/chat-pattern-dark.svg";
+import chatPatternLight from "../../assets/chat-pattern/chat-pattern-light.svg";
+
+const CHAT_SCROLL_STATIC_STYLE = {
+  scrollbarGutter: "stable both-edges",
+  overflowAnchor: "none",
+};
+
 export default function ChatWindowPanel({
   mobileTab,
   activeChatId,
@@ -920,21 +928,25 @@ export default function ChatWindowPanel({
     });
   };
 
-  const chatScrollStaticStyle = useMemo(
-    () => ({
-      backgroundImage: isDark
-        ? "radial-gradient(circle at top right, rgba(16,185,129,0.22), transparent 48%), radial-gradient(circle at bottom left, rgba(16,185,129,0.20), transparent 44%)"
-        : "radial-gradient(circle at top right, rgba(16,185,129,0.10), transparent 45%), radial-gradient(circle at bottom left, rgba(16,185,129,0.09), transparent 40%)",
+  // The backdrop lives on the always-mounted panel <section>, not the
+  // scrollers: its origin is state-independent, so the pattern doesn't
+  // shift when the header/composer appear on chat selection.
+  const chatBackdropStyle = useMemo(() => {
+    const pattern = isDark ? chatPatternDark : chatPatternLight;
+    const gradients = isDark
+      ? "radial-gradient(circle at top right, rgba(16,185,129,0.22), transparent 48%), radial-gradient(circle at bottom left, rgba(16,185,129,0.20), transparent 44%)"
+      : "radial-gradient(circle at top right, rgba(16,185,129,0.10), transparent 45%), radial-gradient(circle at bottom left, rgba(16,185,129,0.09), transparent 40%)";
+    return {
+      backgroundImage: `${gradients}, url("${pattern}")`,
+      backgroundSize: "auto, auto, 512px 512px",
+      backgroundRepeat: "no-repeat, no-repeat, repeat",
       backgroundColor: isDark ? "#0b1320" : "#dcfce7",
-      scrollbarGutter: "stable both-edges",
-      overflowAnchor: "none",
-    }),
-    [isDark],
-  );
+    };
+  }, [isDark]);
 
   const chatScrollStyle = useMemo(
     () => ({
-      ...chatScrollStaticStyle,
+      ...CHAT_SCROLL_STATIC_STYLE,
       overscrollBehaviorY:
         !isDesktop && composerFocused ? "none" : "contain",
       paddingBottom: activeChatId
@@ -945,7 +957,6 @@ export default function ChatWindowPanel({
     }),
     [
       activeChatId,
-      chatScrollStaticStyle,
       composerFocused,
       isDesktop,
       canShowComposer,
@@ -1154,6 +1165,7 @@ export default function ChatWindowPanel({
       ref={sectionRef}
       className="fixed inset-0 top-0 md:relative md:inset-auto md:top-auto flex h-full flex-1 flex-col overflow-hidden border-x border-slate-300/80 bg-white shadow-xl shadow-emerald-500/10 dark:border-white/5 dark:bg-slate-900 md:border md:w-[65%] md:shadow-2xl md:shadow-emerald-500/15 transition-transform duration-300 ease-out will-change-transform"
       style={{
+        ...chatBackdropStyle,
         top: "0px",
         height: isDesktop
           ? "100%"
