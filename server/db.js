@@ -1087,9 +1087,14 @@ export function searchPublicGroups(query, viewerUserId, limit = 20) {
   const qb = dbKnex("chats as c")
     .select(
       "c.id", "c.name", "c.group_username", "c.group_color", "c.group_avatar_url", "c.invite_token", "c.verified",
+      "c.group_visibility", "c.allow_member_invites",
       dbKnex.raw("(SELECT COUNT(*) FROM chat_members m WHERE m.chat_id = c.id) AS members_count"),
       dbKnex.raw(
         "EXISTS(SELECT 1 FROM chat_members vm WHERE vm.chat_id = c.id AND vm.user_id = ?) AS is_member",
+        [viewerUserId],
+      ),
+      dbKnex.raw(
+        "EXISTS(SELECT 1 FROM chat_members om WHERE om.chat_id = c.id AND om.user_id = ? AND om.role = 'owner') AS is_owner",
         [viewerUserId],
       ),
     )
@@ -1114,9 +1119,14 @@ export function searchPublicChannels(query, viewerUserId, limit = 20) {
   const qb = dbKnex("chats as c")
     .select(
       "c.id", "c.name", "c.group_username", "c.group_color", "c.group_avatar_url", "c.invite_token", "c.verified",
+      "c.group_visibility", "c.allow_member_invites",
       dbKnex.raw("(SELECT COUNT(*) FROM chat_members m WHERE m.chat_id = c.id) AS members_count"),
       dbKnex.raw(
         "EXISTS(SELECT 1 FROM chat_members vm WHERE vm.chat_id = c.id AND vm.user_id = ?) AS is_member",
+        [viewerUserId],
+      ),
+      dbKnex.raw(
+        "EXISTS(SELECT 1 FROM chat_members om WHERE om.chat_id = c.id AND om.user_id = ? AND om.role = 'owner') AS is_owner",
         [viewerUserId],
       ),
     )

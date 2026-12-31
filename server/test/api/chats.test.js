@@ -534,3 +534,184 @@ describe("GET /api/channels/:username/messages", () => {
   });
 });
 
+
+describe("GHSA-85pv-32p3-3mh5: invite token exposure", () => {
+  const OWNER_ID = "11111111-1111-4111-8111-111111111111";
+  const MEMBER_ID = "22222222-2222-4222-8222-222222222222";
+  const CHAT_ID = "12121212-1212-4212-8212-121212121212";
+  const TOKEN = "secret-token-1";
+
+  const users = [
+    {
+      id: OWNER_ID,
+      username: "alice",
+      password_hash: bcrypt.hashSync("secret123", 4),
+      nickname: "Alice",
+      avatar_url: null,
+      color: "#10b981",
+      status: "online",
+      role: "user",
+      banned: false,
+    },
+    {
+      id: MEMBER_ID,
+      username: "bob",
+      password_hash: bcrypt.hashSync("secret123", 4),
+      nickname: "Bob",
+      avatar_url: null,
+      color: "#3b82f6",
+      status: "online",
+      role: "user",
+      banned: false,
+    },
+  ];
+
+  // Private group: owner alice, member bob, member invites OFF.
+  const privateGroup = {
+    id: CHAT_ID,
+    type: "group",
+    name: "Private",
+    group_username: "priv_group",
+    group_visibility: "private",
+    invite_token: TOKEN,
+    allow_member_invites: 0,
+    created_by_user_id: OWNER_ID,
+  };
+
+  const memberChats = (viewerId) => [
+    {
+      ...privateGroup,
+      muted: 0,
+      members: viewerId === OWNER_ID
+        ? [{ id: OWNER_ID, username: "alice", role: "owner" }]
+        : [{ id: MEMBER_ID, username: "bob", role: "member" }],
+    },
+  ];
+
+  async function login(app, username) {
+    const res = await request(app)
+      .post("/api/login")
+      .send({ username, password: "secret123" });
+    return res.headers["set-cookie"];
+  }
+
+  function inviteApp() {
+    return makeApp({
+      userStore: makeUserStore(users),
+      deps: {
+        listChatsForUser: (userId) => memberChats(userId),
+        listChatMembersForChats: (chatIds) =>
+          new Map(
+            chatIds.map((chatId) => [
+              chatId,
+              [
+                { id: OWNER_ID, chat_id: CHAT_ID, username: "alice", role: "owner" },
+                { id: MEMBER_ID, chat_id: CHAT_ID, username: "bob", role: "member" },
+              ],
+            ]),
+          ),
+        findChatById: () => privateGroup,
+        listChatMembers: () => [
+          { id: OWNER_ID, username: "alice", role: "owner" },
+          { id: MEMBER_ID, username: "bob", role: "member" },
+        ],
+        isMember: () => true,
+        findChatByGroupUsername: () => privateGroup,
+        searchPublicGroups: () => [
+          { ...privateGroup, members_count: 2, is_member: 1, is_owner: 0 },
+        ],
+        searchPublicChannels: () => [],
+      },
+    });
+  }
+
+  test("member with invites off gets no token from GET /api/chats", async () => {
+    const { app } = inviteApp();
+    const res = await request(app)
+      .get("/api/chats?username=bob")
+      .set("Cookie", await login(app, "bob"));
+    expect(res.status).toBe(200);
+    const chat = res.body.chats.find((c) => c.id === CHAT_ID);
+    expect(chat).toBeTruthy();
+    expect(chat.invite_token).toBeNull();
+    expect(chat.inviteToken).toBeNull();
+  });
+
+  test("owner still gets the token from GET /api/chats", async () => {
+    const { app } = inviteApp();
+    const res = await request(app)
+      .get("/api/chats?username=alice")
+      .set("Cookie", await login(app, "alice"));
+    expect(res.status).toBe(200);
+    const chat = res.body.chats.find((c) => c.id === CHAT_ID);
+    expect(chat.invite_token).toBe(TOKEN);
+  });
+
+  test("member with invites off gets no token from GET /api/chats/:id/preview", async () => {
+    const { app } = inviteApp();
+    const res = await request(app)
+      .get(`/api/chats/${CHAT_ID}/preview?username=bob`)
+      .set("Cookie", await login(app, "bob"));
+    expect(res.status).toBe(200);
+    expect(res.body.inviteToken).toBe("");
+  });
+
+  test("member with invites off gets no token from POST /api/mentions/resolve", async () => {
+    const { app } = inviteApp();
+    const res = await request(app)
+      .post("/api/mentions/resolve")
+      .set("Cookie", await login(app, "bob"))
+      .send({ username: "bob", mentions: ["priv_group"] });
+    expect(res.status).toBe(200);
+    const mention = res.body.mentions.find((m) => m.chatId === CHAT_ID);
+    expect(mention).toBeTruthy();
+    expect(mention.inviteToken).toBe("");
+  });
+
+  test("member with invites off gets no token from GET /api/discover", async () => {
+    const { app } = inviteApp();
+    const res = await request(app)
+      .get("/api/discover?username=bob&query=priv")
+      .set("Cookie", await login(app, "bob"));
+    expect(res.status).toBe(200);
+    expect(res.body.groups[0].inviteToken).toBe("");
+  });
+
+  test("member with invites ON still gets the token", async () => {
+    const { app } = makeApp({
+      userStore: makeUserStore(users),
+      deps: {
+        findChatById: () => ({ ...privateGroup, allow_member_invites: 1 }),
+        listChatMembers: () => [
+          { id: OWNER_ID, username: "alice", role: "owner" },
+          { id: MEMBER_ID, username: "bob", role: "member" },
+        ],
+        isMember: () => true,
+      },
+    });
+    const res = await request(app)
+      .get(`/api/chats/${CHAT_ID}/preview?username=bob`)
+      .set("Cookie", await login(app, "bob"));
+    expect(res.status).toBe(200);
+    expect(res.body.inviteToken).toBe(TOKEN);
+  });
+
+  test("public chat keeps the token for every member", async () => {
+    const { app } = makeApp({
+      userStore: makeUserStore(users),
+      deps: {
+        findChatById: () => ({ ...privateGroup, group_visibility: "public" }),
+        listChatMembers: () => [
+          { id: OWNER_ID, username: "alice", role: "owner" },
+          { id: MEMBER_ID, username: "bob", role: "member" },
+        ],
+        isMember: () => true,
+      },
+    });
+    const res = await request(app)
+      .get(`/api/chats/${CHAT_ID}/preview?username=bob`)
+      .set("Cookie", await login(app, "bob"));
+    expect(res.status).toBe(200);
+    expect(res.body.inviteToken).toBe(TOKEN);
+  });
+});
