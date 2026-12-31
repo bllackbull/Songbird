@@ -334,6 +334,27 @@ export const SETTING_DEFS = [
     defaultVal: "",
     nullable: true, // applied per-request; no restart needed
   },
+  {
+    key: "GLOBAL_PROXY_URL",
+    type: TYPE_STRING,
+    label: "Global proxy",
+    description: "Proxy inherited by every service in inherit mode (http/https/socks4/socks5).",
+    group: "proxy",
+    envKey: ["GLOBAL_PROXY_URL", "PROXY_URL"],
+    defaultVal: "",
+    restart: true, // baked clients (push/S3/Telegram/DB) only pick it up on restart
+    nullable: true,
+  },
+  {
+    key: "GLOBAL_PROXY_ENABLED",
+    type: TYPE_BOOL,
+    label: "Global proxy enabled",
+    description: "Master switch for the global proxy. Off = direct connections; the URL above is kept.",
+    group: "proxy",
+    // No envKey on purpose: the toggle is an admin-panel-only switch.
+    defaultVal: false,
+    restart: true, // baked clients only pick the change up on restart
+  },
 
   // ── Client tuning ──────────────────────────────────────────────────────────────
   {
@@ -406,6 +427,37 @@ export const SETTING_DEFS = [
     envKey: "STORAGE_PROXY_URL",
     defaultVal: "",
     restart: true, // baked into the S3 client at startup
+    nullable: true,
+  },
+  {
+    key: "WORKER_PROXY_URL",
+    type: TYPE_STRING,
+    label: "Media worker proxy",
+    description: "Proxy URL for requests to a remote media worker. Local workers bypass it.",
+    group: "proxy",
+    envKey: "WORKER_PROXY_URL",
+    defaultVal: "",
+    nullable: true, // applied per-request; no restart needed
+  },
+  {
+    key: "TURN_PROXY_URL",
+    type: TYPE_STRING,
+    label: "TURN API proxy",
+    description: "Proxy URL for the Cloudflare TURN credential API only; relay media is unaffected.",
+    group: "proxy",
+    envKey: "TURN_PROXY_URL",
+    defaultVal: "",
+    nullable: true, // applied per-request; no restart needed
+  },
+  {
+    key: "DATABASE_PROXY_URL",
+    type: TYPE_STRING,
+    label: "Database proxy",
+    description: "Proxy for a remote PostgreSQL connection. Ignored for SQLite and local Postgres.",
+    group: "proxy",
+    envKey: "DATABASE_PROXY_URL",
+    defaultVal: "",
+    restart: true, // baked into the connection pool at startup
     nullable: true,
   },
   {
@@ -635,6 +687,11 @@ const _cache = {};
 // with a non-empty value. This is how we distinguish "env explicitly set" from
 // "env absent, falling back to hardcoded default".
 
+export function isSettingEnvLocked(key) {
+  const def = DEFS_BY_KEY[key];
+  return def ? isEnvExplicitlySet(def) : false;
+}
+
 function isEnvExplicitlySet(def) {
   const keys = Array.isArray(def.envKey)
     ? def.envKey
@@ -746,6 +803,23 @@ export function validateSetting(key, raw) {
   if (def.nullable && s === "") return { valid: true, value: "" };
   if (s.length > 2000)
     return { valid: false, error: `Value is too long (max 2000 characters).` };
+  if (key.endsWith("_PROXY_URL") && s !== "") {
+    // socks4 only where the client stack supports it (https-proxy-agent /
+    // MTProto / pg relay); undici fetch dispatchers are socks5-only.
+    const socks4Keys = new Set([
+      "PUSH_PROXY_URL", "STORAGE_PROXY_URL", "DATABASE_PROXY_URL",
+      "REMOTE_CHANNEL_TELEGRAM_PROXY_URL",
+    ]);
+    const allowed = [
+      "http:", "https:", "socks5:", "socks:",
+      ...(socks4Keys.has(key) ? ["socks4:"] : []),
+      ...(key === "REMOTE_CHANNEL_TELEGRAM_PROXY_URL" ? ["mtproxy:", "webproxy:"] : []),
+    ];
+    let protocol = null;
+    try { protocol = new URL(s).protocol; } catch { /* handled below */ }
+    if (!protocol || !allowed.includes(protocol))
+      return { valid: false, error: `Invalid proxy URL.` };
+  }
   return { valid: true, value: s };
 }
 

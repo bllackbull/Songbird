@@ -6,9 +6,9 @@ You can either set it via [admin panel](#set-via-admin-panel) or in your [`.env`
 
 ## Set via admin panel
 
-In [admin panel](./Admin-Panel.md), navigate to settings tab and enable "Push notification proxy" and enter your proxy url in the "Proxy URL" field:
+In [admin panel](./Admin-Panel.md), navigate to the Services tab, open the Proxy editor on the "Push notifications" row and enter your proxy url:
 
-```
+```txt
 http://your-proxy-server:3128
 ```
 
@@ -16,19 +16,19 @@ After saving, navigate to logs tab and check service page to make sure your serv
 
 ## Set in `.env`
 
-**1. Edit your [environment variables](./Environment-Variables.md)**
+### 1. Edit your [environment variables](./Environment-Variables.md)
 
 ```bash
 PUSH_PROXY_URL="http://your-proxy-server:3128"
 ```
 
-**2. Restart service**
+### 2. Restart service
 
 ```bash
 sudo systemctl restart songbird
 ```
 
-**3. Verify in logs**
+### 3. Verify in logs
 
 ```bash
 journalctl -u songbird -f | grep push
@@ -38,7 +38,7 @@ journalctl -u songbird -f | grep push
 ## Proxy URL formats
 
 | Type | Format |
-|---|---|
+| --- | --- |
 | HTTP | `http://proxy.example.com:3128` |
 | With authentication | `http://username:password@proxy.example.com:8080` |
 | SOCKS5 | `socks5://proxy.example.com:1080` |
@@ -46,7 +46,7 @@ journalctl -u songbird -f | grep push
 **Required endpoints** (the proxy must allow HTTPS/443 to these):
 
 | Endpoint | Browser |
-|---|---|
+| --- | --- |
 | `fcm.googleapis.com` | Chrome / Edge |
 | `*.push.services.mozilla.com` | Firefox |
 | `web.push.apple.com` | Safari |

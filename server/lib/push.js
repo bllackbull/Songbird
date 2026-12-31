@@ -1,3 +1,5 @@
+import { maskedProxyLabel } from "./outboundProxy.js";
+
 export function createPushService({
   webpush,
   listPushSubscriptionsByUserIds,
@@ -27,7 +29,7 @@ export function createPushService({
       if (proxyUrl) {
         import('https-proxy-agent').then(({ HttpsProxyAgent }) => {
           proxyAgent = new HttpsProxyAgent(proxyUrl);
-          console.log(`[push] Using proxy: ${proxyUrl}`);
+          console.log(`[push] Using proxy: ${maskedProxyLabel(proxyUrl)}`);
         }).catch((error) => {
           console.error(
             "[push] Failed to configure proxy:",
@@ -44,10 +46,11 @@ export function createPushService({
   }
 
   async function sendPushNotificationToUsers(userIds = [], payload = {}) {
-    if (!PUSH_ENABLED) return;
+    if (!PUSH_ENABLED) return 0;
     const rawTargets = listPushSubscriptionsByUserIds(userIds);
     const targets = (rawTargets && typeof rawTargets.then === "function" ? await rawTargets : rawTargets) || [];
-    if (!targets.length) return;
+    if (!targets.length) return 0;
+    let delivered = 0;
 
     const badgeByUserId = {};
     for (const sub of targets) {
@@ -89,6 +92,7 @@ export function createPushService({
             perUserBody,
             sendOptions,
           );
+          delivered += 1;
         } catch (error) {
           const status = Number(error?.statusCode || 0);
           const errBody = String(error?.body || "");
@@ -122,6 +126,7 @@ export function createPushService({
         }
       }),
     );
+    return delivered;
   }
 
   return {

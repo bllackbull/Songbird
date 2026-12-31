@@ -12,6 +12,14 @@ import path from "node:path";
 import multer from "multer";
 import { execFile } from "node:child_process";
 import { checkTurnHealth } from "../lib/turnHealth.js";
+import { fetchViaProxy, describeProxy, PROXY_SERVICES, isBypassHost, maskedProxyLabel } from "../lib/outboundProxy.js";
+import { isSettingEnvLocked } from "../lib/appSettings.js";
+
+// Audit details for a settings write: proxy URLs are masked (host only).
+function auditDetailsFor(key, value) {
+  const v = String(value ?? "");
+  return key.endsWith("_PROXY_URL") ? (maskedProxyLabel(v) || "(invalid proxy URL)") : v;
+}
 import { getTurnMode } from "../lib/turnConfig.js";
 
 // Recursive uploads sizing is expensive; serve a short-lived cache so dashboard
@@ -503,7 +511,8 @@ function registerAdminPanelRoutes(app, deps) {
   let servicesCache = { data: null, fetchedAt: 0 };
 
   app.get("/api/admin/services", async (req, res) => {
-    if (!requireAdmin(req, res)) return;
+    const session = requireAdmin(req, res);
+    if (!session) return;
     const now = Date.now();
     if (servicesCache.data && now - servicesCache.fetchedAt < SERVICES_CACHE_TTL_MS) {
       return res.json(servicesCache.data);
@@ -511,23 +520,24 @@ function registerAdminPanelRoutes(app, deps) {
     const workerBaseUrl = String(
       (typeof getSetting === "function" && getSetting("WORKER_URL")) || deps.workerUrl || deps.mediaWorkerUrl || process.env.WORKER_URL || process.env.MEDIA_WORKER_URL || "",
     ).trim().replace(/\/+$/, "");
-    let mediaWorker = { configured: Boolean(workerBaseUrl), reachable: false, latencyMs: null };
+    let mediaWorker = { configured: Boolean(workerBaseUrl), reachable: false, latencyMs: null, managedByEnv: isSettingEnvLocked("WORKER_URL") };
     if (workerBaseUrl) {
       const started = Date.now();
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3000);
-        const response = await fetch(`${workerBaseUrl}/health`, { signal: controller.signal });
+        const response = await fetchViaProxy("worker", `${workerBaseUrl}/health`, { signal: controller.signal });
         clearTimeout(timer);
         const body = await response.json().catch(() => ({}));
         mediaWorker = {
           configured: true,
+          managedByEnv: mediaWorker.managedByEnv,
           reachable: Boolean(response.ok),
           latencyMs: Date.now() - started,
           queue: body?.queue || null,
         };
       } catch {
-        mediaWorker = { configured: true, reachable: false, latencyMs: Date.now() - started };
+        mediaWorker = { configured: true, managedByEnv: mediaWorker.managedByEnv, reachable: false, latencyMs: Date.now() - started };
       }
     }
     let remoteChannel = { enabled: false };
@@ -554,7 +564,15 @@ function registerAdminPanelRoutes(app, deps) {
     const storageDriver =
       storageProvider?.type || process.env.STORAGE_DRIVER || "local";
 
-    let storage = { driver: storageDriver, reachable: null, latencyMs: null };
+    let storage = {
+      driver: storageDriver,
+      reachable: null,
+      latencyMs: null,
+      managedByEnv: Boolean(
+        process.env.STORAGE_ENDPOINT || process.env.STORAGE_BUCKET ||
+        process.env.STORAGE_ACCESS_KEY_ID || process.env.STORAGE_SECRET_ACCESS_KEY,
+      ),
+    };
     if (typeof storageProvider?.checkHealth === "function") {
       const started = Date.now();
       const timeout = new Promise((_, reject) => {
@@ -570,13 +588,13 @@ function registerAdminPanelRoutes(app, deps) {
           timeout,
         ]);
         storage = {
-          driver: storageDriver,
+          ...storage,
           reachable: true,
           latencyMs: Date.now() - started,
         };
       } catch {
         storage = {
-          driver: storageDriver,
+          ...storage,
           reachable: false,
           latencyMs: Date.now() - started,
         };
@@ -591,7 +609,23 @@ function registerAdminPanelRoutes(app, deps) {
     const dbClient = ["postgres", "postgresql", "pg"].includes(rawDbClient)
       ? "postgres"
       : "sqlite3";
-    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null };
+    let dbHost = "";
+    const dbConn = dbConfig?.connection;
+    if (typeof dbConn === "string") {
+      try { dbHost = new URL(dbConn).hostname; } catch { /* ignore */ }
+    } else if (dbConn && typeof dbConn === "object") {
+      dbHost = String(dbConn.host || "");
+    }
+    if (!dbHost) dbHost = String(dbConfig?.host || process.env.POSTGRES_HOST || "");
+    if (!dbHost) {
+      const urlStr = process.env.POSTGRES_URL || process.env.DATABASE_URL || "";
+      if (urlStr) { try { dbHost = new URL(urlStr).hostname; } catch { /* ignore */ } }
+    }
+    const databaseRemote = dbClient === "postgres" && Boolean(dbHost) && !isBypassHost(dbHost);
+    const databaseManagedByEnv = Boolean(
+      process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.DB_CLIENT,
+    );
+    let database = { client: dbClient, configured: true, reachable: null, latencyMs: null, remote: databaseRemote, managedByEnv: databaseManagedByEnv };
     if (typeof adminGetRow === "function") {
       const started = Date.now();
       const timeout = new Promise((_, reject) => {
@@ -611,6 +645,8 @@ function registerAdminPanelRoutes(app, deps) {
           configured: true,
           reachable: true,
           latencyMs: Date.now() - started,
+          remote: databaseRemote,
+          managedByEnv: databaseManagedByEnv,
         };
       } catch {
         database = {
@@ -618,6 +654,8 @@ function registerAdminPanelRoutes(app, deps) {
           configured: true,
           reachable: false,
           latencyMs: Date.now() - started,
+          remote: databaseRemote,
+          managedByEnv: databaseManagedByEnv,
         };
       }
     }
@@ -641,16 +679,54 @@ function registerAdminPanelRoutes(app, deps) {
     } catch {
       turn = { configured: true, managed: false, reachable: false, latencyMs: null, enabled: turnEnabled };
     }
+    let pushSubscriptionCount = null;
+    if (typeof deps.listPushSubscriptionsByUserIds === "function" && session?.id) {
+      try {
+        const subs = await resolveMaybePromise(deps.listPushSubscriptionsByUserIds([session.id]));
+        pushSubscriptionCount = Array.isArray(subs) ? subs.length : null;
+      } catch { pushSubscriptionCount = null; }
+    }
     const payload = {
       mediaWorker,
       remoteChannel,
       storage,
       database,
       turn,
+      push: {
+        configured: Boolean(deps.PUSH_ENABLED),
+        subscriptionCount: pushSubscriptionCount,
+        managedByEnv: Boolean(process.env.VAPID_PUBLIC_KEY || process.env.VAPID_PRIVATE_KEY),
+      },
+      proxies: Object.fromEntries(
+        Object.keys(PROXY_SERVICES).map((name) => [name, describeProxy(name, getSetting)]),
+      ),
       fetchedAt: new Date().toISOString(),
     };
     servicesCache = { data: payload, fetchedAt: now };
     return res.json(payload);
+  });
+
+  // ─── Push test — send a test notification to the acting admin's devices ──
+  app.post("/api/admin/push/test", async (req, res) => {
+    const session = requireAdmin(req, res);
+    if (!session) return;
+    if (!deps.PUSH_ENABLED) {
+      return res.status(409).json({ error: "Push notifications are not configured." });
+    }
+    if (typeof deps.sendPushNotificationToUsers !== "function") {
+      return res.status(409).json({ error: "Push notifications are not configured." });
+    }
+    try {
+      const delivered = Number(await resolveMaybePromise(
+        deps.sendPushNotificationToUsers([session.id], { title: "Songbird", body: "Test notification" }),
+      )) || 0;
+      if (!delivered) {
+        return res.status(409).json({ error: "No subscribed devices for this account." });
+      }
+      return res.json({ ok: true, deliveredTo: delivered });
+    } catch {
+      return res.status(502).json({ error: "Test notification failed." });
+    }
   });
 
   // ─── Secrets — owner-only read-only values ─────────────────────────────────
@@ -2089,7 +2165,7 @@ function registerAdminPanelRoutes(app, deps) {
       log(session, "settings.update", {
         targetType: "system",
         targetLabel: key,
-        details: String(updates[key]),
+        details: auditDetailsFor(key, updates[key]),
       });
     });
     if (!result.ok) {
@@ -2115,7 +2191,7 @@ function registerAdminPanelRoutes(app, deps) {
     log(session, "settings.update", {
       targetType: "system",
       targetLabel: key,
-      details: String(rawValue),
+      details: auditDetailsFor(key, rawValue),
     });
     res.json({ ok: true, key, value: result.value, settings: getAllSettings() });
   });

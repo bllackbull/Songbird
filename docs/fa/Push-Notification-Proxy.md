@@ -6,9 +6,9 @@
 
 ## تنظیم از طریق پنل مدیریت
 
-در [پنل مدیریت](./Admin-Panel.md)، به تب تنظیمات بروید و «Push notification proxy» را فعال کنید و نشانی پراکسی خود را در فیلد «Proxy URL» وارد کنید:
+در [پنل مدیریت](./Admin-Panel.md)، به تب سرویس‌ها بروید، ویرایشگر پراکسی ردیف «Push notifications» را باز کنید و نشانی پراکسی خود را وارد کنید:
 
-```
+```txt
 http://your-proxy-server:3128
 ```
 
@@ -16,19 +16,19 @@ http://your-proxy-server:3128
 
 ## تنظیم در `.env`
 
-**۱. [متغیرهای محیطی](./Environment-Variables.md) خود را ویرایش کنید**
+### ۱. [متغیرهای محیطی](./Environment-Variables.md) خود را ویرایش کنید
 
 ```bash
 PUSH_PROXY_URL="http://your-proxy-server:3128"
 ```
 
-**۲. راه‌اندازی مجدد سرویس**
+### ۲. راه‌اندازی مجدد سرویس
 
 ```bash
 sudo systemctl restart songbird
 ```
 
-**۳. تأیید در لاگ‌ها**
+### ۳. تأیید در لاگ‌ها
 
 ```bash
 journalctl -u songbird -f | grep push
@@ -38,7 +38,7 @@ journalctl -u songbird -f | grep push
 ## قالب‌های نشانی پراکسی
 
 | نوع | قالب |
-|---|---|
+| --- | --- |
 | HTTP | `http://proxy.example.com:3128` |
 | با احراز هویت | `http://username:password@proxy.example.com:8080` |
 | SOCKS5 | `socks5://proxy.example.com:1080` |
@@ -46,7 +46,7 @@ journalctl -u songbird -f | grep push
 **نقاط پایانی موردنیاز** (پراکسی باید HTTPS/443 را به این‌ها اجازه دهد):
 
 | نقطه پایانی | مرورگر |
-|---|---|
+| --- | --- |
 | `fcm.googleapis.com` | Chrome / Edge |
 | `*.push.services.mozilla.com` | Firefox |
 | `web.push.apple.com` | Safari |

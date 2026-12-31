@@ -42,8 +42,10 @@ import {
 } from "../../icons/lucide.js";
 import { copyTextToClipboard } from "../../utils/clipboard.js";
 import { TelegramIcon, SongbirdIcon } from "../../icons/BrandIcons.jsx";
-import { api, cardCls, btnPrimary, btnSecondary } from "./adminShared.js";
-import { SectionHeading } from "./AdminCommon.jsx";
+import { api, cardCls, btnSecondary } from "./adminShared.js";
+import { useAdminSaveFlow } from "./useAdminSaveFlow.js";
+import { AdminSaveBar, RestartRequiredModal } from "./AdminSaveBar.jsx";
+import { NumberInput, SectionHeading, Toggle } from "./AdminCommon.jsx";
 import ConfirmModal from "../modals/ConfirmModal.jsx";
 import Tooltip from "../common/Tooltip.jsx";
 
@@ -172,7 +174,6 @@ const SETTING_ICON_ANIM = {
 const GROUP_MASTER = {
   uploads:        "FILE_UPLOAD",
   remote_channel: "REMOTE_CHANNEL",
-  storage:        "WORKER_URL",
   calls:          "CALL",
 };
 
@@ -197,9 +198,6 @@ const GROUP_CHILDREN = {
     "REMOTE_CHANNEL_QUEUE_CONCURRENCY",
     "REMOTE_CHANNEL_QUEUE_STALE_LOCK_MS",
   ],
-  storage: [
-    "STORAGE_PROCESSING_TIMEOUT_MS",
-  ],
   calls: [
     "CALL_VIDEO",
     "CALL_SCREEN_SHARE",
@@ -223,88 +221,7 @@ function EnvLockBadge({ envVar }) {
   );
 }
 
-function Toggle({ checked, onChange, disabled = false }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-        disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
-      } ${
-        checked
-          ? "justify-end bg-emerald-500"
-          : "justify-start bg-slate-300 dark:bg-slate-700"
-      }`}
-    >
-      <span className="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition" />
-    </button>
-  );
-}
-
 // ─── Styled number stepper ────────────────────────────────────────────────────
-
-function NumberInput({ value, onChange, min, max, disabled = false }) {
-  const num = Number(value) || 0;
-
-  const step = (delta) => {
-    const next = Math.trunc(num + delta);
-    const lo = min !== undefined ? Math.max(min, next) : next;
-    const hi = max !== undefined ? Math.min(max, lo) : lo;
-    onChange(String(hi));
-  };
-
-  // If the field is emptied and blurred, refill it with a sane minimum
-  // instead of leaving it blank.
-  const handleBlur = () => {
-    if (String(value ?? "").trim() !== "") return;
-    const fallback = min !== undefined ? min : 1;
-    onChange(String(fallback));
-  };
-
-  return (
-    <div
-      className={`inline-flex shrink-0 items-center overflow-hidden rounded-xl border transition ${
-        disabled
-          ? "border-slate-200 bg-slate-100 opacity-40 dark:border-slate-700 dark:bg-slate-900/40"
-          : "border-emerald-200 bg-white dark:border-emerald-500/30 dark:bg-slate-900/50"
-      }`}
-      style={{ width: "clamp(3.25rem, 20vw + 0.5rem, 9rem)" }}
-    >
-      <button
-        type="button"
-        disabled={disabled || (min !== undefined && num <= min)}
-        onClick={() => step(-1)}
-        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
-        aria-label="Decrease"
-      >
-        <span className="select-none text-sm font-bold leading-none">−</span>
-      </button>
-      <input
-        type="number"
-        value={value}
-        min={min}
-        max={max}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={handleBlur}
-        className="min-w-0 flex-1 border-0 bg-transparent px-0 py-1.5 text-center font-semibold text-slate-700 outline-hidden [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:text-slate-200"
-        style={{ fontSize: "clamp(0.625rem, 1.5vw + 0.2rem, 0.8125rem)" }}
-      />
-      <button
-        type="button"
-        disabled={disabled || (max !== undefined && num >= max)}
-        onClick={() => step(1)}
-        className="flex h-8 w-4 shrink-0 items-center justify-center text-slate-400 transition hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-500 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400 sm:w-7"
-        aria-label="Increase"
-      >
-        <span className="select-none text-sm font-bold leading-none">+</span>
-      </button>
-    </div>
-  );
-}
 
 // ─── Sub-row inside a grouped card ───────────────────────────────────────────
 // Used for child settings rendered inside the master's card.
@@ -689,30 +606,40 @@ function SecretCard({ row, value, visible, onToggle }) {
 
 const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cachedIsLoading, hasData: _hasData, currentUser, onMutated }, ref) {
   const [settings, setSettings] = useState([]);
-  const [localVals, setLocalVals] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState({ msg: "", type: "ok" });
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
-  // Restart confirmation — shown after saving if restart-required keys were touched
-  const [restartOpen, setRestartOpen] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const toastRef = useRef(null);
   const iAmOwner = currentUser?.role === "owner";
   const [secrets, setSecrets] = useState(null);
   const [secretsError, setSecretsError] = useState("");
   const [visibleSecrets, setVisibleSecrets] = useState({});
 
-  const flash = (msg, type = "ok") => {
-    if (toastRef.current) clearTimeout(toastRef.current);
-    setToast({ msg, type });
-    toastRef.current = setTimeout(
-      () => setToast({ msg: "", type: "ok" }),
-      4000,
-    );
-  };
+  // Draft/save/restart flow shared with ServicesTab (useAdminSaveFlow.jsx).
+  // onSaved applies the returned settings snapshot; onSaveExtra keeps the
+  // fire-and-forget nginx reload for client_max_body_size keys.
+  const flow = useAdminSaveFlow({
+    defs: settings,
+    onSaved: (nextSettings) => {
+      if (Array.isArray(nextSettings)) setSettings(nextSettings);
+      onMutated?.();
+    },
+    onSaveExtra: (savedKeys) => {
+      const defsByKeyNow = Object.fromEntries(settings.map((d) => [d.key, d]));
+      if (!savedKeys.some((key) => defsByKeyNow[key]?.nginxReload)) return;
+      api.post("/api/admin/nginx/reload", {})
+        .then((r) => r.json().catch(() => ({})))
+        .then((result) => {
+          if (!result.ok && !result.dockerMode) {
+            flow.flash("Settings saved, but nginx config update failed — update client_max_body_size manually.", "error");
+          }
+        })
+        .catch(() => {
+          flow.flash("Settings saved, but nginx config update failed — update client_max_body_size manually.", "error");
+        });
+    },
+  });
+  const flash = flow.flash;
 
   // Keep a stable ref to the latest cachedData/cachedIsLoading so fetchSettings
   // can read them without those values appearing in its dependency array.
@@ -768,9 +695,6 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
 
   useEffect(() => {
     fetchSettings();
-    return () => {
-      if (toastRef.current) clearTimeout(toastRef.current);
-    };
   }, [fetchSettings]);
 
   // Owner-only system secrets (cron/webhook/admin token). Fetched once per
@@ -794,18 +718,7 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
   useImperativeHandle(ref, () => ({ refresh: fetchSettings }), [fetchSettings]);
 
   // Build a lookup map from key → def for quick access
-  const defsByKey = Object.fromEntries(settings.map((d) => [d.key, d]));
-
-  // Keys that differ from their persisted server value
-  const dirtyKeys = settings
-    .filter((def) => {
-      const local = localVals[def.key];
-      if (local === undefined) return false;
-      return local !== String(def.value ?? def.defaultVal ?? "");
-    })
-    .map((def) => def.key);
-
-  const hasDirty = dirtyKeys.length > 0;
+  const handleChange = flow.setValue;
 
   // Only settings not controlled by .env can be restored. Disable the action
   // when none of those settings differs from its default value.
@@ -814,77 +727,6 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
     String(def.value ?? def.defaultVal ?? "") !==
       String(def.defaultVal ?? ""),
   );
-
-  const handleChange = (key, val) => {
-    // Never track changes for env-locked keys — they can't be saved
-    if (defsByKey[key]?.envLocked) return;
-    setLocalVals((prev) => ({ ...prev, [key]: val }));
-  };
-
-  const handleSaveAll = async () => {
-    if (!hasDirty) return;
-    setSaving(true);
-    const updates = {};
-    for (const key of dirtyKeys) updates[key] = localVals[key];
-    try {
-      const r = await api.put("/api/admin/settings", { settings: updates });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        const firstError = d.errors ? Object.values(d.errors)[0] : d.error;
-        flash(firstError || "Save failed.", "error");
-        if (d.settings) {
-          setSettings(d.settings);
-          setLocalVals({});
-        }
-        return;
-      }
-      const d = await r.json();
-      setSettings(d.settings ?? settings);
-
-      // Notify parent that the settings cache should be refreshed.
-      onMutated?.();
-
-      // Check if any of the saved keys require a restart
-      const needsRestart = dirtyKeys.some((key) => defsByKey[key]?.restart);
-      // Fire-and-forget nginx sync for keys that affect client_max_body_size.
-      if (dirtyKeys.some((key) => defsByKey[key]?.nginxReload)) {
-        api.post("/api/admin/nginx/reload", {})
-          .then((r) => r.json().catch(() => ({})))
-          .then((result) => {
-            if (!result.ok && !result.dockerMode) {
-              flash("Settings saved, but nginx config update failed — update client_max_body_size manually.", "error");
-            }
-          })
-          .catch(() => {
-            flash("Settings saved, but nginx config update failed — update client_max_body_size manually.", "error");
-          });
-      }
-      setLocalVals({});
-
-      if (needsRestart) {
-        setRestartOpen(true);
-      } else {
-        flash("Settings saved.");
-      }
-    } catch {
-      flash("Save failed.", "error");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleRestart = async () => {
-    setRestarting(true);
-    try {
-      await api.post("/api/admin/service/restart", {});
-      flash("Restarting… the app will be briefly unavailable.");
-    } catch {
-      flash("Restart failed.", "error");
-    } finally {
-      setRestarting(false);
-      setRestartOpen(false);
-    }
-  };
 
   const handleResetAll = async () => {
     setResetting(true);
@@ -896,7 +738,7 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
       }
       const data = await api.get("/api/admin/settings");
       setSettings(data.settings ?? []);
-      setLocalVals({});
+      flow.clearDraft();
       onMutated?.();
       flash("All settings restored to defaults.");
     } catch {
@@ -907,27 +749,30 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
     }
   };
 
-  // Group and sort
+  // Group and sort. WORKER_URL moved to the Services tab Media worker
+  // Edit modal (single editing surface, like the proxy keys).
   const grouped = settings.reduce((acc, def) => {
+    if (def.key === "WORKER_URL") return acc;
     const g = def.group ?? "other";
     if (!acc[g]) acc[g] = [];
     acc[g].push(def);
     return acc;
   }, {});
 
-  const sortedGroups = Object.entries(grouped).sort(([a], [b]) => {
-    const ao = GROUP_META[a]?.order ?? 99;
-    const bo = GROUP_META[b]?.order ?? 99;
-    return ao - bo;
-  });
+  // Proxy keys are edited per-service on the Services tab now — don't render
+  // the group here (single editing surface; keys/API unchanged).
+  const sortedGroups = Object.entries(grouped)
+    .filter(([groupKey]) => groupKey !== "proxy")
+    .sort(([a], [b]) => {
+      const ao = GROUP_META[a]?.order ?? 99;
+      const bo = GROUP_META[b]?.order ?? 99;
+      return ao - bo;
+    });
 
   // Effective display values: local edit → server value → default
   const effectiveVals = {};
   for (const def of settings) {
-    effectiveVals[def.key] =
-      localVals[def.key] !== undefined
-        ? localVals[def.key]
-        : String(def.value ?? def.defaultVal ?? "");
+    effectiveVals[def.key] = flow.effectiveValue(def);
   }
 
   if (loading) {
@@ -953,59 +798,22 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
   return (
     <div className="space-y-5">
       {/* ── Top bar: toast + action buttons on one line ───────────────────── */}
-      <div className="flex min-h-9 items-center gap-3">
-        <div className="min-w-0 flex-1">
-          {toast.msg && (
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
-                toast.type === "error"
-                  ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
-              }`}
-            >
-              {toast.type === "error" ? (
-                <AlertCircle size={12} />
-              ) : (
-                <Check size={12} />
-              )}
-              {toast.msg}
-            </div>
-          )}
-          {!toast.msg && hasDirty && (
-            <span className="text-xs text-amber-600 dark:text-amber-400">
-              {dirtyKeys.length} unsaved change
-              {dirtyKeys.length !== 1 ? "s" : ""}
-            </span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setResetOpen(true)}
-          disabled={!hasRestorableSettings}
-          className={
-            btnSecondary + " disabled:cursor-not-allowed disabled:opacity-50"
-          }
-        >
-          <Rotate size={13} className="icon-anim-spin-full" />
-          Restore defaults
-        </button>
-        <button
-          type="button"
-          onClick={handleSaveAll}
-          disabled={saving || !hasDirty}
-          className={
-            btnPrimary + " disabled:cursor-not-allowed disabled:opacity-50"
-          }
-        >
-          {saving ? (
-            <LoaderCircle size={13} className="animate-spin" />
-          ) : (
-            <Check size={13} className="icon-anim-pop" />
-          )}
-          Save
-        </button>
-      </div>
+      <AdminSaveBar
+        flow={flow}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => setResetOpen(true)}
+            disabled={!hasRestorableSettings}
+            className={
+              btnSecondary + " disabled:cursor-not-allowed disabled:opacity-50"
+            }
+          >
+            <Rotate size={13} className="icon-anim-spin-full" />
+            Restore defaults
+          </button>
+        }
+      />
 
       {/* ── Setting groups ────────────────────────────────────────────────── */}
       {sortedGroups.map(([groupKey, defs]) => (
@@ -1065,20 +873,7 @@ const SettingsTab = forwardRef(function SettingsTab({ cachedData, isLoading: cac
       />
 
       {/* ── Restart modal — shown after saving restart-required settings ───── */}
-      <ConfirmModal
-        open={restartOpen}
-        title="Restart required"
-        message="Settings saved. One or more changes require a service restart to take effect. Restart now?"
-        confirmLabel={restarting ? "Restarting…" : "Restart now"}
-        busy={restarting}
-        onConfirm={handleRestart}
-        onClose={() => {
-          if (!restarting) {
-            setRestartOpen(false);
-            flash("Settings saved. Restart the service when ready.");
-          }
-        }}
-      />
+      <RestartRequiredModal flow={flow} />
     </div>
   );
 });

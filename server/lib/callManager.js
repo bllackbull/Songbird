@@ -1,4 +1,5 @@
 import { isValidUuid } from "./uuidUtils.js";
+import { fetchViaProxy } from "./outboundProxy.js";
 
 /**
  * Manages 1-on-1 WebRTC voice and video calls in-memory.
@@ -75,7 +76,7 @@ export function createCallManager(deps) {
     if (!(tokenId && apiToken)) return fallback();
     try {
       const res = await (
-        deps.fetch || fetch
+        deps.fetch || ((u, o) => fetchViaProxy("turnApi", u, o))
       )(
         `https://rtc.live.cloudflare.com/v1/turn/keys/${tokenId}/credentials/generate-ice-servers`,
         {

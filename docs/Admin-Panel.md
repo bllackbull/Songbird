@@ -112,11 +112,17 @@ Manage DMs, groups, and channels:
 
 ## Services Tab
 
-Health cards for backend services (Media worker, Telegram connection, Storage driver):
+One row per service, showing status in the State column, latency and health-check results in the Health column, and the effective outbound proxy.
 
-- **Media worker**: worker reachability and queue status.
-- **Telegram connection**: Telegram account connection status for remote channels with a setup feature to establish the connection.
-- **Storage**: active storage driver status.
+### Proxies
+
+Every service can set its own proxy URL. Resolution is implicit: a service's own URL when set (**Custom**), otherwise the global proxy at the top of the tab when set and enabled (**Global**), otherwise a direct connection. The Telegram row holds the MTProto proxy — the only place `mtproxy://`/`webproxy://` URLs are accepted.
+
+:::warning Proxy edits
+
+Telegram, Push, Storage, Database and the global proxy edits only take effect after a server restart.
+
+:::
 
 ## Settings Tab
 
@@ -166,7 +172,6 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 
 - Presigned URL expiry in seconds — restart required
 - Auto-configure bucket CORS — restart required
-- External media worker URL (nullable, live)
 - Worker fallback timeout in ms (live)
 
 #### Realtime (restart required)
@@ -181,13 +186,6 @@ Configure runtime settings through the UI (replaces most `.env` variables):
 - Allow media streaming option
 - Tick mode
 - Polling and queue configuration
-
-#### Proxies
-
-- Push notification proxy URL (nullable) — restart required
-- Object storage proxy URL (nullable) — restart required
-- Telegram proxy URL (nullable) — restart required
-- Songbird server-to-server proxy URL (nullable, live)
 
 #### Calls
 
@@ -242,17 +240,17 @@ Perform system administration tasks:
 
 ### Database Operations
 
-**Backup**
+#### Backup
 
 - Download a timestamped engine-native database backup
 - SQLite downloads a `.db` file; PostgreSQL downloads a native `.dump` archive created with `pg_dump`
 
-**Restore**
+#### Restore
 
 - SQLite backups can be uploaded and restored while the service is running
 - PostgreSQL restore is deliberately offline-only: stop Songbird, then use `npm run db:restore -- -y --file <backup.dump>`
 
-**Vacuum**
+#### Vacuum
 
 - SQLite compacts the database file with `VACUUM`
 - PostgreSQL runs native `VACUUM ANALYZE`
@@ -260,19 +258,19 @@ Perform system administration tasks:
 
 ### System Control
 
-**Version Check**
+#### Version Check
 
 - Check current installed version
 - Compare with latest GitHub release
 - See if update is available
 
-**Restart Service**
+#### Restart Service
 
 - Restart the Songbird server
 - Applies pending changes
 - Reconnects all clients
 
-**Stop Service**
+#### Stop Service
 
 - Gracefully stop the Songbird server
 - Requires manual start via systemd/Docker
@@ -288,14 +286,14 @@ Service control (restart/stop) requires the right setup depending on deployment:
 
 ### Danger Zone
 
-**Clear All Messages**
+#### Clear All Messages
 
 - Delete all messages from all chats
 - Preserves chat structure and membership
 - Preserves user accounts
 - Irreversible operation
 
-**Reset Database**
+#### Reset Database
 
 - Clears users, chats, messages, sessions, and stored message files while preserving the schema and runtime settings
 - Irreversible operation
@@ -355,4 +353,8 @@ npm run db:vacuum
 npm run db:inspect
 ```
 
+:::info
+
 See [Database Commands](./Database-Commands.md) for full CLI reference.
+
+:::
