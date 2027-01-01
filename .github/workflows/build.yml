@@ -105,7 +105,7 @@ jobs:
       # Warm Vite dep cache: cold dep discovery/optimization mid-run reloads
       # pages and wedges a Firefox iframe ("Cannot connect ... 60 seconds").
       - name: Cache Vite browser deps
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: client/node_modules/.vite
           key: vitest-vite-${{ hashFiles('client/package-lock.json', 'client/vitest.config.js') }}
