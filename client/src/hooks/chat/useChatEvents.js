@@ -4,6 +4,7 @@ import {
   isMessageAuthoredByUser,
   isRemoteChannelMessage,
 } from "../../utils/messageOwnership.js";
+import { applyMessageReactions } from "../../utils/messageReactions.js";
 import { normalizeUuid } from "../../utils/uuidUtils.js";
 import {
   isSecretChatEnvelopeBody,
@@ -233,6 +234,7 @@ export function useChatEvents({
           payload.type !== "chat_read" &&
           payload.type !== "chat_message_deleted" &&
           payload.type !== "chat_message_updated" &&
+          payload.type !== "chat_reactions" &&
           payload.type !== "chat_list_changed" &&
           payload.type !== "presence_update" &&
           payload.type !== "profile_updated" &&
@@ -270,6 +272,13 @@ export function useChatEvents({
         }
         const payloadChatId = normalizeUuid(payload.chatId) || null;
         const currentActiveId = activeChatIdRef.current;
+        if (payload.type === "chat_reactions") {
+          const messageId = normalizeUuid(payload.messageId);
+          if (messageId && payloadChatId === currentActiveId && Array.isArray(payload.reactions)) {
+            setMessages((prev) => applyMessageReactions(prev, messageId, payload.reactions));
+          }
+          return;
+        }
         const payloadUsername = String(payload?.username || "").toLowerCase();
         const currentUsername = String(usernameRef.current || "").toLowerCase();
         const isOwnEvent =

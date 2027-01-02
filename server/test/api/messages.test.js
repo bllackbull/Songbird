@@ -14,7 +14,7 @@ const OTHER_USER_ID = "f0f0f0f0-0101-4131-d262-393939393939";
 
 // ─── Shared setup helpers ─────────────────────────────────────────────────────
 
-function makeAppWithUser(username = "alice", password = "secret123") {
+function makeAppWithUser(username = "alice", password = "secret123", deps = {}) {
   const hash = bcrypt.hashSync(password, 4);
   const userStore = makeUserStore([
     {
@@ -29,7 +29,7 @@ function makeAppWithUser(username = "alice", password = "secret123") {
       banned: false,
     },
   ]);
-  return makeApp({ userStore });
+  return makeApp({ userStore, deps });
 }
 
 async function loginAndGetCookie(
@@ -42,6 +42,76 @@ async function loginAndGetCookie(
     .send({ username, password });
   return res.headers["set-cookie"];
 }
+
+describe("POST /api/messages/reaction", () => {
+  test("requires an authenticated session", async () => {
+    const { app } = makeApp();
+    await request(app).post("/api/messages/reaction")
+      .send({ chatId: CHAT_ID, messageId: MSG_ID, emoji: "👍" })
+      .expect(401);
+  });
+
+  async function setup(overrides = {}) {
+    const selected = new Map([[BOB_ID, "👍"]]);
+    const events = new Map();
+    const { app } = makeAppWithUser("alice", "secret123", {
+      isMember: () => true,
+      findChatById: () => ({ id: CHAT_ID, type: "group" }),
+      findReactionTarget: () => ({ id: MSG_ID }),
+      setMessageReaction: (_, userId, emoji) => {
+        if (emoji === null) selected.delete(userId);
+        else selected.set(userId, emoji);
+      },
+      listReactionUsers: () => Array.from(selected, ([user_id, emoji]) => ({ user_id, emoji })),
+      listChatMembers: () => [{ id: ALICE_ID, username: "alice" }, { id: BOB_ID, username: "bob" }],
+      isUserConnected: () => true,
+      emitSseEvent: (username, event) => events.set(username, event),
+      ...overrides,
+    });
+    const cookie = await loginAndGetCookie(app);
+    const react = (emoji) => request(app).post("/api/messages/reaction")
+      .set("Cookie", cookie)
+      .send({ chatId: CHAT_ID, messageId: MSG_ID, emoji, userId: BOB_ID });
+    return { react, events, selected };
+  }
+
+  test("accepts the full emoji picker including multi-codepoint reactions", async () => {
+    const { react } = await setup();
+    for (const emoji of [
+      "👍", "👎", "❤️", "😂", "😮", "😢", "🔥",
+      "💔", "😡", "🖕", "🍌", "😘", "👀", "🧑‍💻",
+    ]) {
+      const result = await react(emoji).expect(200);
+      expect(result.body.reactions.find((item) => item.mine)?.emoji).toBe(emoji);
+    }
+  });
+
+  test("counts reactions, personalizes live updates and removes only the session user's choice", async () => {
+    const { react, events } = await setup();
+    await react("👍").expect(200);
+    const result = await react("👍").expect(200);
+    expect(result.body.reactions).toEqual([{ emoji: "👍", count: 2, mine: true }]);
+    await react("🔥").expect(200);
+    expect(events.get("alice").reactions).toContainEqual({ emoji: "🔥", count: 1, mine: true });
+    expect(events.get("bob").reactions).toContainEqual({ emoji: "🔥", count: 1, mine: false });
+    const removed = await react(null).expect(200);
+    expect(removed.body.reactions).toEqual([{ emoji: "👍", count: 1, mine: false }]);
+  });
+
+  test.each([
+    [{ isMember: () => false }, "👍", 403],
+    [{ findChatById: () => ({ type: "secret_dm" }) }, "👍", 403],
+    [{ findReactionTarget: () => null }, "👍", 404],
+    [{}, "👁️", 400],
+    [{}, "unsupported", 400],
+    [{}, undefined, 400],
+  ])("rejects unavailable or invalid reactions (%#)", async (overrides, emoji, status) => {
+    const { react, selected, events } = await setup(overrides);
+    await react(emoji).expect(status);
+    expect(selected.has(ALICE_ID)).toBe(false);
+    expect(events.size).toBe(0);
+  });
+});
 
 // ─── POST /api/messages ───────────────────────────────────────────────────────
 
@@ -600,6 +670,7 @@ describe("GET /api/messages — replyTo shape", () => {
 
   function makeGetMessagesApp({
     rawMessages = [],
+    reactions = [],
     chatType = "group",
     files = [],
     storageProvider = null,
@@ -623,6 +694,7 @@ describe("GET /api/messages — replyTo shape", () => {
       deps: {
         isMember: () => true,
         findChatById: () => ({ id: CHAT_ID, type: chatType, name: "Test Group" }),
+        getMessageReactions: () => reactions,
         getMessages: () => ({ messages: rawMessages, hasMore: false }),
         getMessageReadByUser: () => [],
         getMessageReadCounts: () => [],
@@ -645,6 +717,17 @@ describe("GET /api/messages — replyTo shape", () => {
       .set("Cookie", cookie)
       .query({ chatId, username: "alice" });
   }
+
+  test("loads per-viewer reaction counts only for their matching messages", async () => {
+    const { app } = makeGetMessagesApp({
+      rawMessages: [makeRawMessage({ id: MSG_ID }), makeRawMessage({ id: MSG_ID_2 })],
+      reactions: [{ message_id: MSG_ID, emoji: "😂", count: "3", mine: 1 }],
+    });
+    const response = await getMessages(app);
+    expect(response.status).toBe(200);
+    expect(response.body.messages[0].reactions).toEqual([{ emoji: "😂", count: 3, mine: true }]);
+    expect(response.body.messages[1].reactions).toEqual([]);
+  });
 
   test("serializes PostgreSQL-style timestamp values without changing their date contract", async () => {
     const { app } = makeGetMessagesApp({

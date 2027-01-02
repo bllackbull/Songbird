@@ -113,6 +113,7 @@ export default function ChatWindowPanel({
   forwardedUsersById = null,
   forwardedUserStatusByKey = null,
   onForwardMessage,
+  onReact,
   onOpenContextMenu,
   mentionRefreshToken = 0,
   onUserScrollIntent,
@@ -1118,6 +1119,7 @@ export default function ChatWindowPanel({
         type === "video" ? onStartVideoCall?.() : onStartVoiceCall?.();
       }}
       mentionRefreshToken={mentionRefreshToken}
+      onReact={onReact}
       onOpenContextMenu={onOpenContextMenu}
       visibilityRef={registerMessageRef ? registerMessageRef(msg) : null}
       onJumpToMessage={(messageId) => {

@@ -18,6 +18,7 @@ import {
   formatTime,
   parseServerDate,
 } from "../utils/chatFormat.js";
+import { applyMessageReactions } from "../utils/messageReactions.js";
 import { useChatEvents } from "../hooks/chat/useChatEvents.js";
 import { useChatScroll } from "../hooks/chat/useChatScroll.js";
 import { useChatCacheStats } from "../hooks/chat/useChatCacheStats.js";
@@ -94,6 +95,7 @@ import {
   deleteAccount,
   deleteGroupChat,
   editMessage,
+  setMessageReaction,
   fetchHealth,
   getProfileByUsername,
   fetchPresence,
@@ -7252,6 +7254,29 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     !sseConnected ||
     (typeof navigator !== "undefined" && navigator.onLine === false);
 
+  const pendingReactions = useRef(new Set());
+  const handleReaction = useCallback(async (message, emoji) => {
+    const messageId = resolveServerMessageId(message);
+    const chatId = activeChatIdRef.current;
+    if (!chatId || !messageId || pendingReactions.current.has(messageId)) return;
+    const remove = message.reactions?.some((item) => item.mine && item.emoji === emoji);
+    pendingReactions.current.add(messageId);
+    try {
+      const response = await setMessageReaction({ chatId, messageId, emoji: remove ? null : emoji });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to update reaction.");
+      if (activeChatIdRef.current === chatId) {
+        setMessages((prev) => applyMessageReactions(prev, messageId, data.reactions));
+      }
+    } catch (error) {
+      if (activeChatIdRef.current === chatId) {
+        setUploadError(error.message || "Unable to update reaction.");
+      }
+    } finally {
+      pendingReactions.current.delete(messageId);
+    }
+  }, []);
+
   const { contextMenu, closeContextMenu, openContextMenu } = useAppContextMenu({
     activeChatId,
     chats,
@@ -7261,6 +7286,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     isSecretChat: isActiveSecretChat,
     canEditMessage: canEditMessageFromContext,
     canDeleteMessageForEveryone,
+    onReact: handleReaction,
     onReplyToMessage: handleStartReply,
     onEditMessage: handleStartEdit,
     onDeleteMessage: handleDeleteMessageRequest,
@@ -7780,6 +7806,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         forwardedUsersById={forwardedUsersById}
         forwardedUserStatusByKey={forwardedUserStatusByKey}
         onForwardMessage={handleOpenForwardModal}
+        onReact={handleReaction}
         onOpenContextMenu={openContextMenu}
         onUserScrollIntent={handleUserScrollIntent}
         onFloatingDayNavigate={handleFloatingDayNavigate}

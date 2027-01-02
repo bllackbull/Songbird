@@ -13,6 +13,8 @@ import {
   Volume2,
   VolumeX,
 } from "../../icons/lucide.js";
+import { quickReactions } from "../../utils/messageReactions.js";
+import { resolveServerMessageId } from "../../utils/uuidUtils.js";
 import { copyTextToClipboard } from "../../utils/clipboard.js";
 import {
   extractMessageBodyText,
@@ -29,6 +31,7 @@ export function useAppContextMenu({
   canReplyToMessage,
   canEditMessage,
   canDeleteMessageForEveryone,
+  onReact,
   onReplyToMessage,
   onEditMessage,
   onDeleteMessage,
@@ -98,6 +101,7 @@ export function useAppContextMenu({
       };
       const items = [];
 
+      let reactions = [];
       if (kind === "message") {
         const message = data?.message || null;
         const offline =
@@ -109,6 +113,22 @@ export function useAppContextMenu({
         const isCallLog =
           !message?._systemEvent &&
           isCallLogBody(extractMessageBodyText(message?.body).trim());
+        if (
+          onReact &&
+          !offline &&
+          !isSecretChat &&
+          !message?._systemEvent &&
+          !["sending", "failed"].includes(message?._delivery) &&
+          resolveServerMessageId(message)
+        ) {
+          reactions = quickReactions.map(([emoji, name]) => ({
+            id: emoji,
+            emoji,
+            label: name,
+            selected: message.reactions?.some((item) => item.mine && item.emoji === emoji),
+            onSelect: () => onReact(message, emoji),
+          }));
+        }
         const linkTarget = findContextMenuLinkTarget(event?.target, targetEl);
         const files = getMessageFiles(message);
         items.push(
@@ -254,11 +274,12 @@ export function useAppContextMenu({
         });
       }
 
-      if (!items.length) return;
+      if (!items.length && !reactions.length) return;
       const message = kind === "message" ? data?.message || null : null;
       setContextMenu({
         kind,
         point,
+        reactions,
         items,
         targetEl: targetEl || null,
         targetChatId: activeChatId || null,
@@ -283,6 +304,7 @@ export function useAppContextMenu({
       onOpenOrCreateDm,
       onOpenProfile,
       onRemoveGroupMember,
+      onReact,
       onReplyToMessage,
       onToggleChatMute,
       canDeleteMessageForEveryone,

@@ -289,6 +289,7 @@ export function makeApp(overrides = {}) {
     setMessageForwardOrigin: () => {},
     findMessageById: () => null,
     findMessageIdByClientRequestId: () => null,
+    getMessageReactions: () => [],
     getMessageReadCounts: () => ({}),
     getMessageAuthors: () => [],
     getMessageReadByUser: () => false,

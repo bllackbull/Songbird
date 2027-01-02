@@ -41,6 +41,9 @@ features:
     title: Remote Channels
     details: Mirror Telegram channels or other Songbird channels into your own channels.
     link: /Remote-Channel-Setup
+  - icon: 👍
+    title: Message Reactions
+    details: Right-click or long-press a message to choose an emoji. Tap a reaction to switch to it or tap your own to remove it. Each account gets one reaction per message. Secret chats exclude reactions.
   - icon: 📞
     title: Voice & Video Calls
     details: Real-time peer-to-peer voice and video calling powered by WebRTC with low-latency signaling.

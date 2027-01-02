@@ -3,6 +3,7 @@ import { isValidUuid } from "./uuidUtils.js";
 const UUID_EVENT_TYPES = new Set([
   "chat_message",
   "chat_message_updated",
+  "chat_reactions",
   "chat_message_deleted",
   "chat_read",
   "chat_typing",
@@ -30,7 +31,7 @@ function hasValidUuidReferences(payload = {}) {
     return false;
   }
 
-  if (["chat_message", "chat_message_updated", "chat_message_deleted", "chat_read", "chat_typing", "chat_updated", "chat_deleted", "secret_chat_state"].includes(type) && !isValidUuid(String(payload.chatId || ""))) {
+  if (["chat_message", "chat_message_updated", "chat_reactions", "chat_message_deleted", "chat_read", "chat_typing", "chat_updated", "chat_deleted", "secret_chat_state"].includes(type) && !isValidUuid(String(payload.chatId || ""))) {
     return false;
   }
   if (type === "presence_update" && !isValidUuid(String(payload.userId || ""))) {

@@ -37,20 +37,20 @@ export default function AppContextMenu({ menu, onClose }) {
 
   useEffect(() => {
     if (!menu) return undefined;
-    const items = menu.items || [];
+    const itemCount = menu.items.length + (menu.reactions?.length || 0);
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         onClose?.();
         return;
       }
-      if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown" || event.key === "ArrowRight") {
         event.preventDefault();
-        setFocusedIndex((prev) => (prev + 1) % items.length);
+        setFocusedIndex((prev) => (prev + 1) % itemCount);
         return;
       }
-      if (event.key === "ArrowUp") {
+      if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
         event.preventDefault();
-        setFocusedIndex((prev) => (prev - 1 + items.length) % items.length);
+        setFocusedIndex((prev) => (prev - 1 + itemCount) % itemCount);
         return;
       }
       if (event.key === "Home") {
@@ -60,7 +60,7 @@ export default function AppContextMenu({ menu, onClose }) {
       }
       if (event.key === "End") {
         event.preventDefault();
-        setFocusedIndex(items.length - 1);
+        setFocusedIndex(itemCount - 1);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -121,7 +121,7 @@ export default function AppContextMenu({ menu, onClose }) {
         ref={menuRef}
         role="menu"
         aria-label="Context menu"
-        className={`fixed overflow-hidden rounded-[1.25rem] border border-slate-300/80 bg-white text-slate-900 shadow-[0_18px_46px_rgba(15,23,42,0.2)] dark:border-white/10 dark:bg-slate-800 dark:text-slate-100 ${
+        className={`fixed max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[1.25rem] border border-slate-300/80 bg-white text-slate-900 shadow-[0_18px_46px_rgba(15,23,42,0.2)] dark:border-white/10 dark:bg-slate-800 dark:text-slate-100 ${
           verticalPlacement === "below"
             ? "sb-context-menu-open-down"
             : "sb-context-menu-open-up"
@@ -130,13 +130,38 @@ export default function AppContextMenu({ menu, onClose }) {
           top: `${desktopPosition.y}px`,
           left: `${desktopPosition.x}px`,
           minWidth: "220px",
-          maxWidth: "280px",
+          width: menu.reactions?.length ? "318px" : undefined,
+          maxWidth: menu.reactions?.length ? "calc(100vw - 24px)" : "min(280px, calc(100vw - 24px))",
           transformOrigin:
             verticalPlacement === "below" ? "top left" : "bottom left",
         }}
       >
+        {menu.reactions?.length > 0 && (
+          <div className="grid grid-cols-7 border-b border-slate-200 p-1 dark:border-white/10" aria-label="Reactions" role="group">
+            {menu.reactions.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                aria-label={`${item.selected ? "Remove" : "React with"} ${item.label}`}
+                tabIndex={focusedIndex === index ? 0 : -1}
+                onFocus={() => setFocusedIndex(index)}
+                onClick={() => {
+                  item.onSelect();
+                  onClose?.();
+                }}
+                className={`flex h-11 w-full items-center justify-center rounded-full text-xl transition hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 dark:hover:bg-emerald-500/20 ${
+                  item.selected ? "bg-emerald-100 dark:bg-emerald-500/30" : ""
+                }`}
+              >
+                {item.emoji}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="py-1.5">
           {menu.items.map((item, index) => {
+            const itemIndex = index + (menu.reactions?.length || 0);
             const Icon = item.icon;
             const isDisabled = Boolean(item.disabled);
             return (
@@ -145,13 +170,13 @@ export default function AppContextMenu({ menu, onClose }) {
                 type="button"
                 role="menuitem"
                 disabled={isDisabled}
-                tabIndex={focusedIndex === index ? 0 : -1}
+                tabIndex={focusedIndex === itemIndex ? 0 : -1}
                 onClick={() => {
                   if (isDisabled) return;
                   item.onSelect?.();
                   onClose?.();
                 }}
-                onFocus={() => setFocusedIndex(index)}
+                onFocus={() => setFocusedIndex(itemIndex)}
                 className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition ${
                   isDisabled
                     ? "cursor-not-allowed opacity-50 text-slate-400 dark:text-slate-500"
