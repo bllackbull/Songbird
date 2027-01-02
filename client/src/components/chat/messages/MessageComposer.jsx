@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Check,
+  Copy,
   Pencil,
   File,
   ImageIcon,
@@ -13,6 +14,7 @@ import {
   Close,
   Video,
 } from "../../../icons/lucide.js";
+import { readClipboardMedia } from "../../../utils/clipboard.js";
 import { hasPersian } from "../../../utils/fontUtils.js";
 import { renderMarkdownInlinePlain } from "../../../utils/markdown.js";
 import {
@@ -95,6 +97,8 @@ export function MessageComposer({
   const appliedEditIdRef = useRef(0);
   const [messageValue, setMessageValue] = useState("");
   const [isRecording, setIsRecording] = useState(false);
+  const [pasteError, setPasteError] = useState("");
+  const pasteRequestRef = useRef(null);
   const [recordingMs, setRecordingMs] = useState(0);
   const recordingTimerRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -202,6 +206,37 @@ export function MessageComposer({
   const micMode =
     !isEditMode && !hasText && !hasPendingUploads && !hasPendingVoice && !isRecording;
   const micDisabled = uploadBusy || !fileUploadEnabled || isEditMode;
+  const canPasteFiles = !micDisabled && !hasPendingVoice && !isRecording;
+
+  useEffect(() => {
+    setPasteError("");
+    return () => {
+      pasteRequestRef.current = null;
+    };
+  }, [activeChatId, canPasteFiles, pendingUploadFiles, pendingUploadType]);
+
+  const attachPastedFiles = (files) => {
+    const isMedia = files.every((file) => /^(image|video)\//.test(file.type));
+    const type = isMedia && pendingUploadType !== "document" ? "media" : "document";
+    onUploadFilesSelected(files, type, true);
+  };
+
+  const pasteClipboardMedia = async () => {
+    const request = {};
+    pasteRequestRef.current = request;
+    setPasteError("");
+    try {
+      const files = await readClipboardMedia();
+      if (pasteRequestRef.current !== request) return;
+      if (files.length) attachPastedFiles(files);
+      else setPasteError("No image or video on the clipboard.");
+    } catch {
+      if (pasteRequestRef.current === request) {
+        setPasteError("Clipboard access failed. Try pasting directly into the message.");
+      }
+    }
+  };
+
   const canSubmitMessage = isEditMode
     ? hasText
     : hasText || hasPendingUploads || hasPendingVoice;
@@ -980,9 +1015,9 @@ export function MessageComposer({
           </div>
         </div>
       ) : null}
-      {uploadError ? (
+      {pasteError || uploadError ? (
         <p className="text-xs text-rose-600 dark:text-rose-300">
-          {uploadError}
+          {pasteError || uploadError}
         </p>
       ) : null}
       {activeUploadProgress !== null ? (
@@ -1057,6 +1092,20 @@ export function MessageComposer({
                       <File size={18} className="shrink-0 text-emerald-500 icon-anim-lift" />
                       Document
                     </button>
+                    {canPasteFiles && navigator.clipboard?.read && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowUploadMenu(false);
+                          restoreComposerFocus();
+                          void pasteClipboardMedia();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left transition hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-200"
+                      >
+                        <Copy size={18} className="shrink-0 text-emerald-500" />
+                        Paste media
+                      </button>
+                    )}
                   </div>
                 ) : null}
                 <input
@@ -1097,6 +1146,27 @@ export function MessageComposer({
             <textarea
               ref={messageInputRef}
               name="message"
+              onPaste={(event) => {
+                if (!canPasteFiles) return;
+                const clipboard = event.clipboardData;
+                if (!clipboard) return;
+                const files = Array.from(clipboard.files || []);
+                if (!files.length) {
+                  for (const item of Array.from(clipboard.items || [])) {
+                    const file = item.kind === "file" && item.getAsFile();
+                    if (file) files.push(file);
+                  }
+                }
+                if (files.length) {
+                  event.preventDefault();
+                  setPasteError("");
+                  attachPastedFiles(files);
+                } else if (clipboard.types?.length === 0 && navigator.clipboard?.read) {
+                  // Web custom video formats can be absent from the native FileList.
+                  event.preventDefault();
+                  void pasteClipboardMedia();
+                }
+              }}
               rows={1}
               placeholder="Type a message"
               aria-label={
@@ -1115,6 +1185,7 @@ export function MessageComposer({
               lang={composerHasPersian ? "fa" : "en"}
               dir="auto"
               onInput={(event) => {
+                setPasteError("");
                 const value = event.currentTarget.value || "";
                 setMessageValue(value);
                 applyTextareaSize({

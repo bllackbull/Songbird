@@ -8,6 +8,11 @@ import { resolveThumbUrl } from "../lib/thumbUrl.js";
 import { readEnvBool } from "../settings/env.js";
 import { isSecretChat } from "../lib/chatTypes.js";
 
+const REACTION_EMOJI = new Set([
+  "👍", "👎", "❤️", "😂", "😮", "😢", "🔥",
+  "💔", "😡", "🖕", "🍌", "😘", "👀", "🧑‍💻",
+]);
+
 export const SECRET_ENVELOPE_MAX_CHARS = 65536;
 
 function registerMessageRoutes(app, deps) {
@@ -38,6 +43,10 @@ function registerMessageRoutes(app, deps) {
     getSecretChatHandshake,
     hideMessageForEveryone,
     hideMessageForUser,
+    findReactionTarget,
+    setMessageReaction,
+    getMessageReactions,
+    listReactionUsers,
     getMessageReadCounts,
     getMessageAuthors,
     getMessageReadByUser,
@@ -357,6 +366,15 @@ function registerMessageRoutes(app, deps) {
     const messageIds = normalizedMessages
       .map((message) => message.id)
       .filter(Boolean);
+    const reactions = new Map();
+    for (const row of await getMessageReactions(messageIds, user.id)) {
+      if (!reactions.has(row.message_id)) reactions.set(row.message_id, []);
+      reactions.get(row.message_id).push({
+        emoji: row.emoji,
+        count: Number(row.count),
+        mine: Boolean(Number(row.mine)),
+      });
+    }
     const rawReadRows = getMessageReadByUser(messageIds, user.id);
     const readRows = (rawReadRows && typeof rawReadRows.then === "function" ? await rawReadRows : rawReadRows) || [];
     const readByMe = new Set(
@@ -408,6 +426,7 @@ function registerMessageRoutes(app, deps) {
     const enriched = normalizedMessages
       .map((message) => ({
         ...message,
+        reactions: reactions.get(message.id) || [],
         clientRequestId: message.client_request_id || null,
         read_by_me:
           isMessageAuthoredByUser(message, user.id) ||
@@ -1912,6 +1931,57 @@ function registerMessageRoutes(app, deps) {
         } catch (_) {}
       })();
     }
+  });
+
+  app.post("/api/messages/reaction", messageEditLimiter, validateUuidBody([
+    { field: "chatId", required: true },
+    { field: "messageId", required: true },
+  ]), async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const { chatId, messageId, emoji } = req.body || {};
+    if (emoji !== null && !REACTION_EMOJI.has(emoji)) {
+      return res.status(400).json({ error: "Unsupported reaction." });
+    }
+    if (!(await isMember(chatId, session.id))) {
+      return res.status(403).json({ error: "Not a member of this chat." });
+    }
+    const chat = await findChatById(chatId);
+    if (!chat || isSecretChat(chat)) {
+      return res.status(403).json({ error: "Reactions are unavailable in this chat." });
+    }
+    if (!(await findReactionTarget(chatId, messageId, session.id))) {
+      return res.status(404).json({ error: "Message not found." });
+    }
+
+    await setMessageReaction(messageId, session.id, emoji);
+    const [members, rows] = await Promise.all([
+      listChatMembers(chatId),
+      listReactionUsers(messageId),
+    ]);
+    const selected = new Map();
+    const counts = new Map();
+    for (const row of rows) {
+      selected.set(row.user_id, row.emoji);
+      counts.set(row.emoji, (counts.get(row.emoji) || 0) + 1);
+    }
+    const summary = [...counts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([emoji, count]) => ({ emoji, count }));
+    const forViewer = (id) => summary.map((reaction) => ({
+      ...reaction,
+      mine: reaction.emoji === selected.get(id),
+    }));
+    for (const member of members) {
+      if (!isUserConnected(member.username)) continue;
+      emitSseEvent(member.username, {
+        type: "chat_reactions",
+        chatId,
+        messageId,
+        reactions: forViewer(member.id),
+      });
+    }
+    res.json({ reactions: forViewer(session.id) });
   });
 
   app.post("/api/messages/edit", messageEditLimiter, validateUuidBody([{ field: "chatId", required: true }, { field: "messageId", required: true }]), async (req, res) => {

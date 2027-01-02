@@ -13,13 +13,34 @@ import {
   Volume2,
   VolumeX,
 } from "../../icons/lucide.js";
-import { copyTextToClipboard } from "../../utils/clipboard.js";
+import { quickReactions } from "../../utils/messageReactions.js";
+import { resolveServerMessageId } from "../../utils/uuidUtils.js";
+import { copyMediaToClipboard, copyTextToClipboard } from "../../utils/clipboard.js";
 import {
   extractMessageBodyText,
   getMessageFiles,
   hasMessageText,
   isCallLogBody,
 } from "../../utils/messageContent.js";
+
+function getClipboardMedia(target, surface) {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return null;
+  const selector = "[data-chat-image], [data-chat-video]";
+  let button = target?.closest?.(selector);
+  if (!button) {
+    const previews = surface?.querySelectorAll?.(selector);
+    if (previews?.length === 1) button = previews[0];
+  }
+  if (!button || !surface?.contains(button)) return null;
+  if (button.hasAttribute("data-chat-image")) {
+    const image = button.querySelector("img");
+    return image ? { image, label: "Copy image" } : null;
+  }
+  // Chromium supports video bytes via web custom clipboard formats.
+  const type = button.dataset.videoType?.split(";")[0].trim().toLowerCase();
+  if (!type?.startsWith("video/") || !ClipboardItem.supports?.(`web ${type}`)) return null;
+  return { type, url: button.dataset.chatVideo, label: "Copy video" };
+}
 
 export function useAppContextMenu({
   activeChatId,
@@ -29,6 +50,7 @@ export function useAppContextMenu({
   canReplyToMessage,
   canEditMessage,
   canDeleteMessageForEveryone,
+  onReact,
   onReplyToMessage,
   onEditMessage,
   onDeleteMessage,
@@ -98,6 +120,7 @@ export function useAppContextMenu({
       };
       const items = [];
 
+      let reactions = [];
       if (kind === "message") {
         const message = data?.message || null;
         const offline =
@@ -109,8 +132,25 @@ export function useAppContextMenu({
         const isCallLog =
           !message?._systemEvent &&
           isCallLogBody(extractMessageBodyText(message?.body).trim());
+        if (
+          onReact &&
+          !offline &&
+          !isSecretChat &&
+          !message?._systemEvent &&
+          !["sending", "failed"].includes(message?._delivery) &&
+          resolveServerMessageId(message)
+        ) {
+          reactions = quickReactions.map(([emoji, name]) => ({
+            id: emoji,
+            emoji,
+            label: name,
+            selected: message.reactions?.some((item) => item.mine && item.emoji === emoji),
+            onSelect: () => onReact(message, emoji),
+          }));
+        }
         const linkTarget = findContextMenuLinkTarget(event?.target, targetEl);
         const files = getMessageFiles(message);
+        const media = files.length ? getClipboardMedia(event?.target, targetEl) : null;
         items.push(
           ...(canReplyToMessage
             ? [
@@ -119,6 +159,16 @@ export function useAppContextMenu({
                   label: "Reply",
                   icon: Reply,
                   onSelect: () => onReplyToMessage?.(message),
+                },
+              ]
+            : []),
+          ...(media
+            ? [
+                {
+                  id: "copy-media",
+                  label: media.label,
+                  icon: Copy,
+                  onSelect: () => copyMediaToClipboard(media),
                 },
               ]
             : []),
@@ -254,11 +304,12 @@ export function useAppContextMenu({
         });
       }
 
-      if (!items.length) return;
+      if (!items.length && !reactions.length) return;
       const message = kind === "message" ? data?.message || null : null;
       setContextMenu({
         kind,
         point,
+        reactions,
         items,
         targetEl: targetEl || null,
         targetChatId: activeChatId || null,
@@ -283,6 +334,7 @@ export function useAppContextMenu({
       onOpenOrCreateDm,
       onOpenProfile,
       onRemoveGroupMember,
+      onReact,
       onReplyToMessage,
       onToggleChatMute,
       canDeleteMessageForEveryone,

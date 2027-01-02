@@ -18,6 +18,7 @@ import {
   formatTime,
   parseServerDate,
 } from "../utils/chatFormat.js";
+import { applyMessageReactions } from "../utils/messageReactions.js";
 import { useChatEvents } from "../hooks/chat/useChatEvents.js";
 import { useChatScroll } from "../hooks/chat/useChatScroll.js";
 import { useChatCacheStats } from "../hooks/chat/useChatCacheStats.js";
@@ -94,6 +95,7 @@ import {
   deleteAccount,
   deleteGroupChat,
   editMessage,
+  setMessageReaction,
   fetchHealth,
   getProfileByUsername,
   fetchPresence,
@@ -409,6 +411,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const [userScrolledUp, setUserScrolledUp] = useState(false);
   const [unreadInChat, setUnreadInChat] = useState(0);
   const [unreadMarkerId, setUnreadMarkerId] = useState(null);
+  const uploadSelectionRef = useRef(null);
   const [pendingUploadFiles, setPendingUploadFiles] = useState([]);
   const [pendingUploadType, setPendingUploadType] = useState("");
   const [pendingVoiceMessage, setPendingVoiceMessage] = useState(null);
@@ -423,7 +426,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
   const [forwardedChatPreviewById, setForwardedChatPreviewById] = useState({});
   const [forwardedUserPreviewByKey, setForwardedUserPreviewByKey] = useState({});
   const [forwardedChatPreviewTick, setForwardedChatPreviewTick] = useState(0);
-  const [copyToastVisible, setCopyToastVisible] = useState(false);
+  const [copyToastMessage, setCopyToastMessage] = useState("");
   const updateToastTimerRef = useRef(null);
   const copyToastTimerRef = useRef(null);
   const chatScrollRef = useRef(null);
@@ -622,20 +625,20 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     };
   }, []);
 
-  const showCopiedToast = useCallback(() => {
-    setCopyToastVisible(true);
+  const showCopiedToast = useCallback((message = "Copied") => {
+    setCopyToastMessage(message);
     if (copyToastTimerRef.current) {
       window.clearTimeout(copyToastTimerRef.current);
     }
     copyToastTimerRef.current = window.setTimeout(() => {
-      setCopyToastVisible(false);
+      setCopyToastMessage("");
     }, 1400);
   }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const handleClipboardCopy = () => {
-      showCopiedToast();
+    const handleClipboardCopy = (event) => {
+      showCopiedToast(event.detail?.message);
     };
     window.addEventListener(CLIPBOARD_COPY_EVENT, handleClipboardCopy);
     return () => {
@@ -5481,6 +5484,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
 
 
   function clearPendingUploads() {
+    uploadSelectionRef.current = null;
     setPendingUploadFiles((prev) => {
       prev.forEach((file) => {
         if (file.previewUrl) {
@@ -5715,6 +5719,10 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       setUploadError("Please wait for the current upload to finish.");
       return;
     }
+    if (uploadSelectionRef.current) {
+      setUploadError("Please wait for the attachment preview.");
+      return;
+    }
     const incoming = Array.from(fileList || []);
     if (!incoming.length) return;
     setUploadError("");
@@ -5776,9 +5784,18 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
       clearPendingUploads();
     }
 
-    const metadata = await Promise.all(
-      incoming.map((file) => getMediaFileMetadata(file)),
-    );
+    // Ignore a late video metadata result if the draft was cleared or the chat changed.
+    uploadSelectionRef.current = incoming;
+    let metadata;
+    try {
+      metadata = await Promise.all(incoming.map((file) => getMediaFileMetadata(file)));
+      if (uploadSelectionRef.current !== incoming || activeChatIdRef.current !== activeChatId) return;
+    } catch {
+      if (uploadSelectionRef.current === incoming) setUploadError("Unable to preview attachment.");
+      return;
+    } finally {
+      if (uploadSelectionRef.current === incoming) uploadSelectionRef.current = null;
+    }
     const nextItems = incoming.map((file, index) => ({
       id: `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       file,
@@ -7252,6 +7269,29 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     !sseConnected ||
     (typeof navigator !== "undefined" && navigator.onLine === false);
 
+  const pendingReactions = useRef(new Set());
+  const handleReaction = useCallback(async (message, emoji) => {
+    const messageId = resolveServerMessageId(message);
+    const chatId = activeChatIdRef.current;
+    if (!chatId || !messageId || pendingReactions.current.has(messageId)) return;
+    const remove = message.reactions?.some((item) => item.mine && item.emoji === emoji);
+    pendingReactions.current.add(messageId);
+    try {
+      const response = await setMessageReaction({ chatId, messageId, emoji: remove ? null : emoji });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to update reaction.");
+      if (activeChatIdRef.current === chatId) {
+        setMessages((prev) => applyMessageReactions(prev, messageId, data.reactions));
+      }
+    } catch (error) {
+      if (activeChatIdRef.current === chatId) {
+        setUploadError(error.message || "Unable to update reaction.");
+      }
+    } finally {
+      pendingReactions.current.delete(messageId);
+    }
+  }, []);
+
   const { contextMenu, closeContextMenu, openContextMenu } = useAppContextMenu({
     activeChatId,
     chats,
@@ -7261,6 +7301,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
     isSecretChat: isActiveSecretChat,
     canEditMessage: canEditMessageFromContext,
     canDeleteMessageForEveryone,
+    onReact: handleReaction,
     onReplyToMessage: handleStartReply,
     onEditMessage: handleStartEdit,
     onDeleteMessage: handleDeleteMessageRequest,
@@ -7780,6 +7821,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         forwardedUsersById={forwardedUsersById}
         forwardedUserStatusByKey={forwardedUserStatusByKey}
         onForwardMessage={handleOpenForwardModal}
+        onReact={handleReaction}
         onOpenContextMenu={openContextMenu}
         onUserScrollIntent={handleUserScrollIntent}
         onFloatingDayNavigate={handleFloatingDayNavigate}
@@ -7800,7 +7842,7 @@ export default function ChatPage({ user, setUser, isDark, setIsDark, toggleTheme
         headerAvatarIcon={activeHeaderAvatarIcon}
         headerAvatarColor={headerAvatarColor}
         mentionRefreshToken={mentionRefreshToken}
-        copyToastVisible={copyToastVisible}
+        copyToastMessage={copyToastMessage}
         microphonePermissionStatus={microphonePermission}
         onRequestMicrophonePermission={requestMicrophonePermission}
         registerMessageRef={registerMessageRef}

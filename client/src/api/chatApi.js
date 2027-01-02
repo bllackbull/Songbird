@@ -372,6 +372,13 @@ export const sendMessage = (payload) =>
     body: JSON.stringify(payload),
   });
 
+export const setMessageReaction = (payload) =>
+  apiFetch(`${API_BASE}/api/messages/reaction`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
 export const editMessage = (payload) =>
   apiFetch(`${API_BASE}/api/messages/edit`, {
     method: "POST",

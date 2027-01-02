@@ -71,8 +71,7 @@ export function useContextMenuTrigger({
       return {};
     }
 
-    const openMenu = (event, source = "desktop") => {
-      const targetEl = event?.currentTarget || null;
+    const openMenu = (event, source = "desktop", targetEl = event.currentTarget) => {
       onOpen({
         event,
         source,
@@ -96,7 +95,12 @@ export function useContextMenuTrigger({
       const surface = event.currentTarget instanceof Element ? event.currentTarget : null;
       if (target && surface && target !== surface) {
         const interactive = target.closest("button, a, input, textarea, select, [role='button']");
-        if (interactive && surface.contains(interactive) && interactive !== surface) {
+        if (
+          interactive &&
+          surface.contains(interactive) &&
+          interactive !== surface &&
+          !interactive.matches("[data-chat-image], [data-chat-video]")
+        ) {
           return;
         }
       }
@@ -112,9 +116,18 @@ export function useContextMenuTrigger({
         startScrollLeft: Number(scrollTarget?.scrollLeft || 0),
       };
       holdTimerRef.current = window.setTimeout(() => {
+        // The menu opens under the finger. Cancel the synthetic click that
+        // would otherwise select a menu item on release.
+        const preventReleaseClick = (release) => {
+          if (release.cancelable) release.preventDefault();
+          surface.removeEventListener("touchcancel", cancelRelease);
+        };
+        const cancelRelease = () => surface.removeEventListener("touchend", preventReleaseClick);
+        surface.addEventListener("touchend", preventReleaseClick, { once: true, passive: false });
+        surface.addEventListener("touchcancel", cancelRelease, { once: true });
         suppressClickRef.current = true;
         pointerRef.current.active = false;
-        openMenu(event, "mobile");
+        openMenu(event, "mobile", surface);
       }, holdDelayMs);
     };
 

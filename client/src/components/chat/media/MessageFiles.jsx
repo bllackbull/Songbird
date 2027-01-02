@@ -355,6 +355,7 @@ const SecretFilePreview = ({ file, unavailable, openFocusMedia }) => {
     return (
       <button
         type="button"
+        data-chat-image=""
         onClick={() =>
           openFocusMedia?.({
             url: objectUrl,
@@ -381,6 +382,8 @@ const SecretFilePreview = ({ file, unavailable, openFocusMedia }) => {
     return (
       <button
         type="button"
+        data-chat-video={objectUrl}
+        data-video-type={mimeType}
         onClick={() =>
           openFocusMedia?.({
             url: objectUrl,
@@ -1445,6 +1448,7 @@ export function MessageFiles({
             <button
               type="button"
               key={key}
+              data-chat-image=""
               onClick={() =>
                 openFocusMedia({
                   url: file.url,
@@ -1547,6 +1551,8 @@ export function MessageFiles({
             <button
               type="button"
               key={key}
+              data-chat-video={isProcessingVideo ? undefined : file.url}
+              data-video-type={file.mimeType}
               onClick={() =>
                 openFocusMedia({
                   url: file.url,

@@ -52,6 +52,52 @@ describe("MessageComposer — null state", () => {
 
 // ─── Default idle state ───────────────────────────────────────────────────────
 
+describe("MessageComposer — clipboard attachments", () => {
+  function paste(files) {
+    const data = new DataTransfer();
+    for (const file of files) data.items.add(file);
+    data.setData("text/plain", "clipboard text");
+    const event = new ClipboardEvent("paste", {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.querySelector('textarea[name="message"]').dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  test("pastes media together and preserves the caption", async () => {
+    const onUploadFilesSelected = vi.fn();
+    await render(<MessageComposer {...BASE_PROPS} onUploadFilesSelected={onUploadFilesSelected} />);
+    const input = page.getByRole("textbox");
+    await userEvent.type(input, "Caption");
+    const files = [
+      new File(["a"], "photo.png", { type: "image/png" }),
+      new File(["b"], "clip.webm", { type: "video/webm" }),
+    ];
+    expect(paste(files)).toBe(true);
+    expect(onUploadFilesSelected).toHaveBeenCalledWith(files, "media", true);
+    await expect.element(input).toHaveValue("Caption");
+  });
+
+  test("leaves plain text pasting to the browser", async () => {
+    const onUploadFilesSelected = vi.fn();
+    await render(<MessageComposer {...BASE_PROPS} onUploadFilesSelected={onUploadFilesSelected} />);
+    expect(paste([])).toBe(false);
+    expect(onUploadFilesSelected).not.toHaveBeenCalled();
+  });
+
+  test.each([{ uploadBusy: true }, { fileUploadEnabled: false }, { editTarget: { id: "edit", body: "hi" } }])(
+    "skips attachments while the composer is unavailable (%#)",
+    async (props) => {
+      const onUploadFilesSelected = vi.fn();
+      await render(<MessageComposer {...BASE_PROPS} {...props} onUploadFilesSelected={onUploadFilesSelected} />);
+      paste([new File(["x"], "photo.png", { type: "image/png" })]);
+      expect(onUploadFilesSelected).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("MessageComposer — idle state", () => {
   test("renders the message textarea", async () => {
     render(<MessageComposer {...BASE_PROPS} />);

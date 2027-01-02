@@ -40,6 +40,8 @@ import { migration039PostgresTimestampDefaults } from "./039-postgres-timestamp-
 import { migration040QueueMessageIdText } from "./040-queue-message-id-text.js";
 import { migration041AdminAuditLogs } from "./041-admin-audit-logs.js";
 import { migration042SecretChats } from "./042-secret-chats.js";
+import { migration043MessageReactions } from "./043-message-reactions.js";
+import { migration044EyesReaction } from "./044-eyes-reaction.js";
 
 export const migrations = [
   migration001InitialSchema,
@@ -84,4 +86,6 @@ export const migrations = [
   migration040QueueMessageIdText,
   migration041AdminAuditLogs,
   migration042SecretChats,
+  migration043MessageReactions,
+  migration044EyesReaction,
 ];

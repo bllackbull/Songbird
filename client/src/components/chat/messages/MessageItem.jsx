@@ -140,6 +140,7 @@ const getMessageRenderSignature = (msg) => {
     msg?.forwarded_from_color ?? "",
     getReplySignature(msg?.replyTo),
     getSystemEventSignature(msg?._systemEvent),
+    msg.reactions?.map(({ emoji, count, mine }) => `${emoji}:${count}:${mine}`).join(",") ?? "",
     getFileSignature(msg?.files),
     getFileSignature(msg?._files),
   ].join("~~");
@@ -176,6 +177,7 @@ export const MessageItem = memo(function MessageItem({
   onJumpToMessage,
   onCallLogCall = null,
   canSwipeReply = true,
+  onReact,
   onOpenContextMenu,
   visibilityRef = null,
   sseConnected = true,
@@ -715,6 +717,33 @@ export const MessageItem = memo(function MessageItem({
     sseConnected === false ||
     (typeof navigator !== "undefined" && navigator.onLine === false);
 
+  const reactionBar = !isSecretChat && msg.reactions?.length > 0 && (
+    <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Message reactions" dir="ltr">
+      {msg.reactions.map(({ emoji, count, mine }) => (
+        <button
+          key={emoji}
+          type="button"
+          aria-pressed={mine}
+          aria-label={`${emoji} · ${count} ${count === 1 ? "reaction" : "reactions"}`}
+          disabled={computedIsOffline}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onReact?.(msg, emoji);
+          }}
+          className={`inline-flex min-h-8 min-w-11 items-center justify-center gap-1 rounded-full border px-2 text-xs font-semibold tabular-nums transition focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60 ${
+            mine
+              ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-300 dark:bg-emerald-300 dark:text-slate-950"
+              : "border-slate-300/70 bg-white/70 text-slate-800 hover:border-emerald-500 dark:border-white/15 dark:bg-slate-950/50 dark:text-slate-100"
+          }`}
+        >
+          <span className="text-base" aria-hidden="true">{emoji}</span>
+          {count}
+        </button>
+      ))}
+    </div>
+  );
+
   const messageContextMenu = {
     disabled: !onOpenContextMenu,
     isMobile: contextMenuMobileEnabled,
@@ -970,7 +999,7 @@ export const MessageItem = memo(function MessageItem({
             if (
               target &&
               target.closest?.(
-                "input, textarea, select, label, [contenteditable='true']",
+                "button, input, textarea, select, label, [contenteditable='true']",
               )
             ) {
               return;
@@ -1246,6 +1275,7 @@ export const MessageItem = memo(function MessageItem({
                     @{mentionDebug?.active ?? 0}/{mentionDebug?.total ?? 0}
                   </div>
                 ) : null}
+                {reactionBar}
                 <div className="mt-2 flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
                   <span>{msg._timeLabel || formatTime(msg.created_at)}</span>
                   {isEdited ? <span>edited</span> : null}
@@ -1438,6 +1468,7 @@ export const MessageItem = memo(function MessageItem({
                   @{mentionDebug?.active ?? 0}/{mentionDebug?.total ?? 0}
                 </div>
               ) : null}
+              {reactionBar}
               <div
                 className={`mt-2 flex w-full items-center text-[10px] ${
                   isOwn

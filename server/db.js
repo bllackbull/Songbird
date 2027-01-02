@@ -2256,6 +2256,11 @@ function deleteChatByIdSqlite(chatId) {
         })
         .del(),
     );
+    runWithoutSave(
+      dbKnex("message_reactions")
+        .whereIn("message_id", dbKnex("chat_messages").select("id").where("chat_id", chatId))
+        .del(),
+    );
     runWithoutSave(dbKnex("chat_messages").where("chat_id", chatId).del());
     runWithoutSave(dbKnex("chat_members").where("chat_id", chatId).del());
     runWithoutSave(dbKnex("hidden_chats").where("chat_id", chatId).del());
@@ -2484,6 +2489,11 @@ function deleteUserByIdSqlite(userId) {
             })
             .del(),
         );
+        runWithoutSave(
+          dbKnex("message_reactions")
+            .whereIn("message_id", dbKnex("chat_messages").select("id").where("chat_id", chatId))
+            .del(),
+        );
         runWithoutSave(dbKnex("chat_messages").where("chat_id", chatId).del());
         runWithoutSave(dbKnex("chat_members").where("chat_id", chatId).del());
         runWithoutSave(dbKnex("chat_mutes").where("chat_id", chatId).del());
@@ -2511,6 +2521,7 @@ function deleteUserByIdSqlite(userId) {
 
     runWithoutSave(dbKnex("sessions").where("user_id", userId).del());
     runWithoutSave(dbKnex("hidden_chats").where("user_id", userId).del());
+    runWithoutSave(dbKnex("message_reactions").where("user_id", userId).del());
     runWithoutSave(dbKnex("hidden_chat_messages").where("user_id", userId).del());
     runWithoutSave(dbKnex("chat_message_reads").where("user_id", userId).del());
     runWithoutSave(dbKnex("push_subscriptions").where("user_id", userId).del());
@@ -3052,6 +3063,47 @@ export function setMessageExpiresAt(messageId, expiresAt = null) {
     dbKnex("chat_messages")
       .where("id", messageId)
       .update({ expires_at: expiresAt || null }),
+  );
+}
+
+export function findReactionTarget(chatId, messageId, userId) {
+  return getRow(
+    `SELECT id FROM chat_messages
+     WHERE chat_id = ? AND id = ?
+       AND ${getVisibleMessageFilterSql("chat_messages", "WHERE hidden_chat_messages.user_id = ?")}`,
+    [chatId, messageId, userId],
+  );
+}
+
+export function setMessageReaction(messageId, userId, emoji) {
+  const key = { message_id: messageId, user_id: userId };
+  const reactions = dbKnex("message_reactions");
+  if (emoji === null) return run(reactions.where(key).del());
+  return run(
+    reactions.insert({ ...key, emoji })
+      .onConflict(["message_id", "user_id"])
+      .merge({ emoji }),
+  );
+}
+
+export function getMessageReactions(messageIds, viewerId) {
+  if (!messageIds.length) return [];
+  return getAll(
+    dbKnex("message_reactions")
+      .select("message_id", "emoji")
+      .count("* as count")
+      .select(dbKnex.raw("MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine", [viewerId]))
+      .whereIn("message_id", messageIds)
+      .groupBy("message_id", "emoji")
+      .orderBy("emoji"),
+  );
+}
+
+export function listReactionUsers(messageId) {
+  return getAll(
+    dbKnex("message_reactions")
+      .select("user_id", "emoji")
+      .where("message_id", messageId),
   );
 }
 
@@ -4625,6 +4677,7 @@ export async function adminClearAllMessages() {
       const storedNames = getPostgresRows(fileResult)
         .map((row) => row.stored_name)
         .filter(Boolean);
+      await trx("message_reactions").del();
       await trx("chat_message_reads").del();
       await trx("hidden_chat_messages").del();
       await trx("chat_message_files").del();
@@ -4637,6 +4690,7 @@ export async function adminClearAllMessages() {
   const storedNames = fileRows.map((row) => row.stored_name).filter(Boolean);
   run("BEGIN");
   try {
+    run(dbKnex("message_reactions").del());
     run(dbKnex("chat_message_reads").del());
     run(dbKnex("hidden_chat_messages").del());
     run(dbKnex("chat_message_files").del());
@@ -4651,6 +4705,7 @@ export async function adminClearAllMessages() {
 }
 
 const RESET_TABLES = [
+  "message_reactions",
   "chat_message_reads",
   "hidden_chat_messages",
   "chat_message_files",

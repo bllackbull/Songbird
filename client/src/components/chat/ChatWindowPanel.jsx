@@ -113,6 +113,7 @@ export default function ChatWindowPanel({
   forwardedUsersById = null,
   forwardedUserStatusByKey = null,
   onForwardMessage,
+  onReact,
   onOpenContextMenu,
   mentionRefreshToken = 0,
   onUserScrollIntent,
@@ -129,7 +130,7 @@ export default function ChatWindowPanel({
   headerAvatarColor = null,
   microphonePermissionStatus = "unknown",
   onRequestMicrophonePermission = null,
-  copyToastVisible = false,
+  copyToastMessage = "",
   registerMessageRef = null,
   onStartVoiceCall,
   onStartVideoCall,
@@ -1118,6 +1119,7 @@ export default function ChatWindowPanel({
         type === "video" ? onStartVideoCall?.() : onStartVoiceCall?.();
       }}
       mentionRefreshToken={mentionRefreshToken}
+      onReact={onReact}
       onOpenContextMenu={onOpenContextMenu}
       visibilityRef={registerMessageRef ? registerMessageRef(msg) : null}
       onJumpToMessage={(messageId) => {
@@ -1616,7 +1618,7 @@ export default function ChatWindowPanel({
       {activeChatId ? (
         <div
           className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 transition-all duration-200 ${
-            copyToastVisible
+            copyToastMessage
               ? "translate-y-0 opacity-100"
               : "translate-y-3 opacity-0"
           }`}
@@ -1627,11 +1629,12 @@ export default function ChatWindowPanel({
                   canShowComposer ? composerHeight + 12 : showFooter ? 84 : 18
                 }px + env(safe-area-inset-bottom))`,
           }}
-          aria-hidden={!copyToastVisible}
+          role="status"
+          aria-hidden={!copyToastMessage}
         >
           <div className="inline-flex items-center gap-2 rounded-full border border-emerald-300/70 bg-emerald-500 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-emerald-500/30">
             <Copy size={14} strokeWidth={2.4} className="icon-anim-pop" />
-            Copied
+            {copyToastMessage}
           </div>
         </div>
       ) : null}
