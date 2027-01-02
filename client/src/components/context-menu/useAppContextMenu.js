@@ -15,13 +15,32 @@ import {
 } from "../../icons/lucide.js";
 import { quickReactions } from "../../utils/messageReactions.js";
 import { resolveServerMessageId } from "../../utils/uuidUtils.js";
-import { copyTextToClipboard } from "../../utils/clipboard.js";
+import { copyMediaToClipboard, copyTextToClipboard } from "../../utils/clipboard.js";
 import {
   extractMessageBodyText,
   getMessageFiles,
   hasMessageText,
   isCallLogBody,
 } from "../../utils/messageContent.js";
+
+function getClipboardMedia(target, surface) {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return null;
+  const selector = "[data-chat-image], [data-chat-video]";
+  let button = target?.closest?.(selector);
+  if (!button) {
+    const previews = surface?.querySelectorAll?.(selector);
+    if (previews?.length === 1) button = previews[0];
+  }
+  if (!button || !surface?.contains(button)) return null;
+  if (button.hasAttribute("data-chat-image")) {
+    const image = button.querySelector("img");
+    return image ? { image, label: "Copy image" } : null;
+  }
+  // Chromium supports video bytes via web custom clipboard formats.
+  const type = button.dataset.videoType?.split(";")[0].trim().toLowerCase();
+  if (!type?.startsWith("video/") || !ClipboardItem.supports?.(`web ${type}`)) return null;
+  return { type, url: button.dataset.chatVideo, label: "Copy video" };
+}
 
 export function useAppContextMenu({
   activeChatId,
@@ -131,6 +150,7 @@ export function useAppContextMenu({
         }
         const linkTarget = findContextMenuLinkTarget(event?.target, targetEl);
         const files = getMessageFiles(message);
+        const media = files.length ? getClipboardMedia(event?.target, targetEl) : null;
         items.push(
           ...(canReplyToMessage
             ? [
@@ -139,6 +159,16 @@ export function useAppContextMenu({
                   label: "Reply",
                   icon: Reply,
                   onSelect: () => onReplyToMessage?.(message),
+                },
+              ]
+            : []),
+          ...(media
+            ? [
+                {
+                  id: "copy-media",
+                  label: media.label,
+                  icon: Copy,
+                  onSelect: () => copyMediaToClipboard(media),
                 },
               ]
             : []),
